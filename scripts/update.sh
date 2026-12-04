@@ -102,7 +102,11 @@ build_fetches() {
   done
   [[ -s $tmp/failed || -s $tmp/unavailable ]] || return 0
   while read -r name drv; do
-    closure=$(nix-store -qR "$drv")
+    if ! closure=$(nix-store -qR "$drv"); then
+      echo "unavailable $name cannot query closure ($drv)" >&2
+      unavailable+=("$name")
+      continue
+    fi
     # A broken fetch wins over a failed download in the same package.
     while IFS=$'\t' read -r fod why; do
       if grep -qxF "$fod" <<<"$closure"; then
@@ -184,7 +188,12 @@ check() {
       if ((${#drvs[@]})); then
         # What no substituter has: the watched derivations themselves among what
         # a build would build (their dependencies get built along the way).
-        tobuild=$(nix build "${extra[@]}" --dry-run "${drvs[@]/%/^*}" 2>&1 | sed -n '/will be built:/,/will be fetched/p' | grep -oE '/nix/store/[^ ]+\.drv' | sort -u)
+        dry_out=$(nix build "${extra[@]}" --dry-run "${drvs[@]/%/^*}" 2>&1) || {
+          echo "$dry_out" >&2
+          echo "unattributed $watchOut.$system build plan failed"
+          return 1
+        }
+        tobuild=$(sed -n '/will be built:/,/will be fetched/p' <<<"$dry_out" | grep -oE '/nix/store/[^ ]+\.drv' | sort -u || true)
         mapfile -t mine < <(jq -r --arg b "$tobuild" '($b | split("\n")) as $set
           | to_entries[] | select(.value != null and (.value.drv | IN($set[]))) | .value.drv' <<<"$results")
         if ((${#mine[@]})) && [[ $build == fetches ]]; then

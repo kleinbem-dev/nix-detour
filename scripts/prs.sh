@@ -376,8 +376,8 @@ case "$command" in
           hash=$(nar_hash "$owner_repo")
           # Reload and merge under lock so concurrent removals/additions are preserved.
           # shellcheck disable=SC2016  # jq program
-          update_entries --arg n "$k" --arg rev "$rev" --arg h "$hash" \
-            'if has($n) then .[$n].rev = $rev | .[$n].narHash = $h else . end'
+          update_entries --arg n "$k" --arg rev "$rev" --arg h "$hash" --argjson pr "$pr_num" --arg or "$owner_repo" \
+            'if has($n) and .[$n].pr == $pr and "\(.[$n].owner)/\(.[$n].repo)" == $or then .[$n].rev = $rev | .[$n].narHash = $h else . end'
           if entries | jq -e --arg n "$k" 'has($n)' >/dev/null; then
             echo "$k updated to ${rev:0:12} ($hash)"
           fi
