@@ -51,14 +51,16 @@ runs:
           mv "$PRS.new" "$PRS"
           body="nixpkgs has \`$name\`'s packages in the same or a newer version (NixOS/nixpkgs#$pr), so this uses nixpkgs' packages instead."
           if [ -n "$modules" ]; then
-            "$GITHUB_ACTION_PATH/../scripts/open-signed-pr.sh" "nixpkgs-merged/$name" "chore($name): use nixpkgs' packages" \
+            EXPECTED_BASE=$(git rev-parse HEAD) \
+              "$GITHUB_ACTION_PATH/../scripts/open-signed-pr.sh" "nixpkgs-merged/$name" "chore($name): use nixpkgs' packages" \
               "$body
 
         Draft: the NixOS module(s) $modules come from this entry too. Switch their users to nixpkgs' own module first, then mark this ready.
 
         🤖 Opened by the nix-detour pr merged action." --draft "$PRS"
           else
-            "$GITHUB_ACTION_PATH/../scripts/open-signed-pr.sh" "nixpkgs-merged/$name" "chore($name): use nixpkgs' packages" \
+            EXPECTED_BASE=$(git rev-parse HEAD) \
+              "$GITHUB_ACTION_PATH/../scripts/open-signed-pr.sh" "nixpkgs-merged/$name" "chore($name): use nixpkgs' packages" \
               "$body
 
         🤖 Opened by the nix-detour pr merged action." "$PRS"

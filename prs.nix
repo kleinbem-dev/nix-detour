@@ -163,6 +163,7 @@ assert lib.assertMsg (lib.allUnique allPython) "nix-detour prs: a Python package
     lib.mapAttrs (
       _: entry:
       let
+        unpinned = (entry.rev or null) == "";
         # The entry's packages as the overlay gives them, so they find each
         # other in both directions, and on top of the consumer's own Python
         # overrides.
@@ -185,8 +186,8 @@ assert lib.assertMsg (lib.allUnique allPython) "nix-detour prs: a Python package
           && builtins.compareVersions theirs.version all.${path}.version >= 0;
       in
       {
-        packages = all;
-        merged = lib.all inNixpkgs (lib.attrNames all);
+        packages = if unpinned then { } else all;
+        merged = !unpinned && lib.all inNixpkgs (lib.attrNames all);
         nixPrs = entry;
       }
     ) entries;

@@ -423,7 +423,8 @@ case "$command" in
       while IFS=$'\x1f' read -r n p r a; do printf '%-24s %-8s %-12s %s\n' "$n" "$p" "$r" "$a"; done
     ;;
   eval)
-    need_entry
+    [[ -n $name ]] || die "$command needs the name of the entry"
+    valid_name "$name"
     flake_ref=$(to_flake "$flake")
     nix eval --json "$flake_ref#nixpkgsPrs.$(system).\"$name\".packages" \
       --apply 'builtins.mapAttrs (_: p: p.drvPath)' | jq -r 'to_entries[] | "\(.key) \(.value)"'

@@ -3,7 +3,8 @@
 #
 # Resets BRANCH to main and commits PATH... (a missing PATH is deleted) via GraphQL
 # createCommitOnBranch, so GitHub signs it with no key in CI. Then opens a PR with
-# squash auto-merge, or a draft (--draft). Needs GH_TOKEN and GITHUB_REPOSITORY.
+# squash auto-merge, or a draft (--draft). Fails if main moved since EXPECTED_BASE
+# (when set, the commit PATH... were computed on). Needs GH_TOKEN and GITHUB_REPOSITORY.
 set -euo pipefail
 
 branch="$1" title="$2" body="$3"
@@ -16,6 +17,10 @@ fi
 repo="${GITHUB_REPOSITORY:?}"
 
 main_sha=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
+if [[ -n ${EXPECTED_BASE:-} && $main_sha != "$EXPECTED_BASE" ]]; then
+  echo "open-signed-pr.sh: main moved from $EXPECTED_BASE to $main_sha" >&2
+  exit 1
+fi
 if gh api "repos/$repo/git/ref/heads/$branch" >/dev/null 2>&1; then
   gh api -X PATCH "repos/$repo/git/refs/heads/$branch" -f sha="$main_sha" -F force=true >/dev/null
 else
