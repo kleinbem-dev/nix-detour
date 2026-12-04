@@ -466,6 +466,38 @@ let
         ).unversioned.merged;
       expected = false;
     };
+    # Unpinned entries (rev = "") are not fetched by merged and don't break other entries.
+    testPrMergedSkipsUnpinned = {
+      expr =
+        let
+          c =
+            (mkPrs {
+              fetch = entry: if entry.rev == "" then throw "unpinned entry should not be fetched" else ./fake-pr;
+              prs = {
+                unpinned = {
+                  pr = 9;
+                  rev = "";
+                  narHash = "";
+                  attrs = [ "fake-a" ];
+                };
+                old-hello = {
+                  pr = 2;
+                  rev = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+                  attrs = [ "hello" ];
+                };
+              };
+            }).checks
+              pkgs;
+        in
+        {
+          unpinned = c.unpinned.merged;
+          oldHello = c.old-hello.merged;
+        };
+      expected = {
+        unpinned = false;
+        oldHello = true;
+      };
+    };
     testPrPythonSiblingResolved = {
       expr = prChecks.platform.packages."python3Packages.fake-py-user".text;
       expected = "${prChecks.platform.packages."python3Packages.fake-py"}";
@@ -1176,9 +1208,17 @@ in
         #!${pkgs.runtimeShell}
         if [ "$1" = "flake" ] && [ "$2" = "prefetch" ]; then
           echo '{"hash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}'
+        elif [ "$1" = "eval" ] && [ "$2" = "--raw" ]; then
+          printf 'x86_64-linux'
+        elif [ "$1" = "eval" ] && [ "$2" = "--json" ]; then
+          echo '{"remote-pkg":"/nix/store/rrrr-remote-pkg.drv"}'
         fi
         EOF
                 chmod +x nix
+
+                # pr eval resolves the entry in the selected flake, not the local file
+                PATH=".:$PATH" nix-detour pr eval remote-only --flake github:owner/repo > eval_remote.txt
+                grep -qx 'remote-pkg /nix/store/rrrr-remote-pkg.drv' eval_remote.txt
 
                 # Shorthand pr add with auto-detection of repo, attrs, modules, and pin
                 PATH=".:$PATH" nix-detour pr add 500
@@ -1537,6 +1577,70 @@ in
             GITHUB_EVENT_NAME=pull_request RUNNER_TEMP=$PWD/rtemp GITHUB_OUTPUT=$PWD/gh_out GITHUB_STEP_SUMMARY=$PWD/gh_summary \
             bash "$scripts/hold.sh" round0.txt 2>/dev/null; then
             echo "hold.sh commit mode on pull_request without EXPECTED_HEAD should fail" >&2
+            exit 1
+          fi
+
+          # Recheck after removing a tentative hold: pkgA only passes while pkgB is held
+          cat << 'EOF' > "$TMPDIR/mockbin/nix"
+        #!${pkgs.runtimeShell}
+        if [ "$1" = "run" ]; then
+          shift 3
+          exec nix-detour "$@"
+        fi
+        if [ "$1" = "flake" ] && [ "$2" = "prefetch" ]; then
+          echo '{"hash":"sha256-111"}'
+          exit 0
+        fi
+        case "$*" in
+          *"builtins.currentSystem"*) printf 'x86_64-linux' ;;
+          *"#nixDetourWatch.x86_64-linux --apply x: \"yes\""*) printf 'yes' ;;
+          *"#nixDetourTargets.x86_64-linux --apply x: \"yes\""*) printf 'yes' ;;
+          *"#nixDetourWatch.x86_64-linux --apply"*)
+            if jq -e 'has("pkgB")' held-packages.json >/dev/null 2>&1; then
+              echo '{"pkgA":{"drv":"/nix/store/aaaa-pkgA.drv","out":"/nix/store/aaaa-pkgA"},"pkgB":null}'
+            else
+              echo '{"pkgA":null,"pkgB":null}'
+            fi
+            ;;
+          *'#nixDetourWatch.x86_64-linux."pkgA".drvPath'*)
+            echo "error: evaluation failed for pkgA" >&2
+            exit 1
+            ;;
+          *'#nixDetourWatch.x86_64-linux."pkgB".drvPath'*)
+            echo "error: evaluation failed for pkgB" >&2
+            exit 1
+            ;;
+          *"--dry-run"*) ;;
+          *"path-info /nix/store/aaaa-pkgA"*) exit 0 ;;
+          *"path-info"*) exit 1 ;;
+          *"#nixDetourTargets.x86_64-linux --apply builtins.attrNames"*) echo '[]' ;;
+          *) exit 1 ;;
+        esac
+        EOF
+          chmod +x "$TMPDIR/mockbin/nix"
+          : > gh_out
+          : > gh_summary
+          MOCK_REACH=1 PATH="$TMPDIR/mockbin:$PATH" \
+            FLAKE=. HOLDS=held-packages.json INPUT=nixpkgs BASE=main MODE=report BRANCH=main BUILD=false \
+            RUNNER_TEMP=$PWD/rtemp GITHUB_OUTPUT=$PWD/gh_out GITHUB_STEP_SUMMARY=$PWD/gh_summary \
+            bash "$scripts/hold.sh" round0.txt
+          grep -qx 'held=' gh_out
+          grep -qx 'failed=pkgB pkgA' gh_out
+
+          # open-signed-pr.sh fails when main moved since EXPECTED_BASE
+          cat << 'EOF' > "$TMPDIR/mockbin/gh"
+        #!${pkgs.runtimeShell}
+        if [ "$1" = "api" ] && [ "$2" = "repos/o/r/git/ref/heads/main" ]; then
+          echo "newersha"
+          exit 0
+        fi
+        exit 1
+        EOF
+          chmod +x "$TMPDIR/mockbin/gh"
+          echo '{}' > holds.json
+          if PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r EXPECTED_BASE=oldersha \
+            bash "$scripts/open-signed-pr.sh" b t body holds.json 2>/dev/null; then
+            echo "open-signed-pr.sh should fail when main moved since EXPECTED_BASE" >&2
             exit 1
           fi
         )

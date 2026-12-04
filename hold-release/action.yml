@@ -90,7 +90,8 @@ runs:
           link=$(jq -r --arg n "$name" '.[$n].link' "$HOLDS")
           jq --indent 2 --arg n "$name" 'del(.[$n])' "$HOLDS" > "$HOLDS.new"
           mv "$HOLDS.new" "$HOLDS"
-          "$GITHUB_ACTION_PATH/../scripts/open-signed-pr.sh" "release/$name" "chore: release $name" \
+          EXPECTED_BASE=$(git rev-parse HEAD) \
+            "$GITHUB_ACTION_PATH/../scripts/open-signed-pr.sh" "release/$name" "chore: release $name" \
             "\`$name\` builds from nixos-unstable again, so it no longer needs its hold ($link). A consumer whose nixpkgs is older keeps failing its lock check until it catches up.
 
         🤖 Opened by the nix-detour release action." "$HOLDS"
