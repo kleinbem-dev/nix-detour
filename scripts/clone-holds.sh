@@ -23,6 +23,7 @@ rev=""
 if [[ -f $lock ]]; then
   # shellcheck disable=SC2016  # a jq program
   rev=$(jq -r --arg i "$HOLDS_INPUT" "$node"' as $n | .nodes[$n].locked.rev // empty' "$lock")
+  [[ -n $rev ]] || { echo "holds-input $HOLDS_INPUT has no locked rev in $lock" >&2; exit 1; }
 fi
 clone="$RUNNER_TEMP/holds-repo"
 rm -rf "$clone"

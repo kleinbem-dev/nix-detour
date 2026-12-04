@@ -126,7 +126,11 @@ for n in 1 2 3 4 5 6; do
   round="$RUNNER_TEMP/round$n.txt"
   # A command substitution, so a failing run fails the step instead of
   # passing for "nothing fails any more".
-  output=$("$here/update.sh" "$FLAKE" "${args[@]}")
+  if ! output=$("$here/update.sh" "$FLAKE" "${args[@]}"); then
+    [[ -n $output ]] && printf '%s\n' "$output"
+    cp "$RUNNER_TEMP/holds.before" "$HOLDS"
+    exit 1
+  fi
   printf '%s\n' "$output" | tee "$round" >>"$all"
 done
 mapfile -t unattributed < <(awk '$1 == "unattributed" {print $2}' "$round" | sort -u)
