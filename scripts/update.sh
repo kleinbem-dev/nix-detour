@@ -103,7 +103,7 @@ build_fetches() {
   [[ -s $tmp/failed || -s $tmp/unavailable ]] || return 0
   while read -r name drv; do
     if ! closure=$(nix-store -qR "$drv"); then
-      echo "unavailable $name cannot query closure ($drv)" >&2
+      echo "unavailable $name cannot query closure ($drv)"
       unavailable+=("$name")
       continue
     fi
@@ -141,7 +141,7 @@ has_output() {
 
 # Checks one system; $system is the one.
 check() {
-  local system="$1" results broken unavailable watch targets target err chain name why list watchOut targetsOut
+  local system="$1" results broken unavailable watch targets target err chain name why list watchOut targetsOut dry_out plan_failed=0
   results='{}' broken=() unavailable=()
   # The old nix-holds output names still work, with a warning.
   watchOut=nixDetourWatch targetsOut=nixDetourTargets
@@ -188,12 +188,14 @@ check() {
       if ((${#drvs[@]})); then
         # What no substituter has: the watched derivations themselves among what
         # a build would build (their dependencies get built along the way).
-        dry_out=$(nix build "${extra[@]}" --dry-run "${drvs[@]/%/^*}" 2>&1) || {
+        if dry_out=$(nix build "${extra[@]}" --dry-run "${drvs[@]/%/^*}" 2>&1); then
+          tobuild=$(sed -n '/will be built:/,/will be fetched/p' <<<"$dry_out" | grep -oE '/nix/store/[^ ]+\.drv' | sort -u || true)
+        else
           echo "$dry_out" >&2
           echo "unattributed $watchOut.$system build plan failed"
-          return 1
-        }
-        tobuild=$(sed -n '/will be built:/,/will be fetched/p' <<<"$dry_out" | grep -oE '/nix/store/[^ ]+\.drv' | sort -u || true)
+          plan_failed=1
+          tobuild=""
+        fi
         mapfile -t mine < <(jq -r --arg b "$tobuild" '($b | split("\n")) as $set
           | to_entries[] | select(.value != null and (.value.drv | IN($set[]))) | .value.drv' <<<"$results")
         if ((${#mine[@]})) && [[ $build == fetches ]]; then
@@ -245,8 +247,11 @@ check() {
   fi
 
   echo "ok $system $(($(jq 'length' <<<"$results") - ${#broken[@]} - ${#unavailable[@]}))"
+  return "$plan_failed"
 }
 
+rc=0
 for system in "${systems[@]}"; do
-  check "$system"
+  check "$system" || rc=1
 done
+exit "$rc"

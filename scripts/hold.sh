@@ -127,6 +127,7 @@ for n in 1 2 3 4 5 6; do
   # A command substitution, so a failing run fails the step instead of
   # passing for "nothing fails any more".
   if ! output=$("$here/update.sh" "$FLAKE" "${args[@]}"); then
+    [[ -n $output ]] && printf '%s\n' "$output"
     cp "$RUNNER_TEMP/holds.before" "$HOLDS"
     exit 1
   fi
