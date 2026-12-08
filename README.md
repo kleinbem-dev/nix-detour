@@ -182,7 +182,13 @@ hold or PR and removes it cleanly.
 nix run github:kleinbem-dev/nix-detour -- web           # launch dashboard via CLI
 nix run github:kleinbem-dev/nix-detour#web               # launch dashboard app directly
 nix run github:kleinbem-dev/nix-detour -- web --port 3000 --data-dir ./my-config
+nix run github:kleinbem-dev/nix-detour -- web --bind 0.0.0.0 --allowed-host detour.example.org
 ```
+
+By default the server listens on `127.0.0.1` and answers only requests for
+`localhost`. To serve it behind a reverse proxy, `--bind` sets the listen
+address and each `--allowed-host` adds a name the proxy forwards it as. The
+dashboard has no login of its own: put it behind one, or on a private network.
 
 Launches an interactive local Svelte 5 dashboard to visualize active holds,
 fixes, and PR detours across your fleet. It provides live two-way sync with

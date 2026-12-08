@@ -1717,6 +1717,21 @@ in
         test "$(jq -r 'has("foo")' held-packages.json)" = false
         echo '{corrupt' > held-packages.json
         curl -sf $url/api/data | jq -e '.errors.holds != null' >/dev/null
+
+        # Behind a reverse proxy: the proxied name is accepted, over http or https.
+        echo '{}' > held-packages.json
+        python3 ${../web/server.py} --port 18766 --bind 127.0.0.1 --allowed-host detour.example \
+          --static-dir . --holds "$PWD/held-packages.json" --prs "$PWD/nixpkgs-prs.json" \
+          --cli ${lib.getExe nix-detour} 2>proxied.log &
+        trap 'kill $(jobs -p)' EXIT
+        url=http://127.0.0.1:18766
+        for _ in $(seq 100); do curl -sf -o /dev/null $url/api/data && break; sleep 0.1; done
+        test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: detour.example' $url/api/data)" = 200
+        test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: Detour.Example' $url/api/data)" = 200
+        test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' $url/api/data)" = 403
+        test "$(post /api/detour "''${json[@]}" -H 'Host: detour.example' -H 'Origin: https://detour.example' -d "$hold")" = 200
+        test "$(post /api/release "''${json[@]}" -H 'Host: detour.example' -H 'Origin: https://evil.example' -d '{"name":"foo","kind":"hold"}')" = 403
+        test "$(jq -r 'has("foo")' held-packages.json)" = true
         touch $out
       '';
 
