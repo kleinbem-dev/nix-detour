@@ -1727,6 +1727,7 @@ in
         url=http://127.0.0.1:18766
         for _ in $(seq 100); do curl -sf -o /dev/null $url/api/data && break; sleep 0.1; done
         test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: detour.example' $url/api/data)" = 200
+        test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: Detour.Example' $url/api/data)" = 200
         test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' $url/api/data)" = 403
         test "$(post /api/detour "''${json[@]}" -H 'Host: detour.example' -H 'Origin: https://detour.example' -d "$hold")" = 200
         test "$(post /api/release "''${json[@]}" -H 'Host: detour.example' -H 'Origin: https://evil.example' -d '{"name":"foo","kind":"hold"}')" = 403

@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -345,16 +346,18 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def _forbidden(self, post: bool) -> bool:
+        # Host names are case-insensitive.
+        allowed = {h.lower() for h in args.allowed_host}
         local = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
-        hosts = local | set(args.allowed_host)
-        if self.headers.get("Host", "") not in hosts:
+        hosts = local | allowed
+        if self.headers.get("Host", "").lower() not in hosts:
             return True
         if not post:
             return False
         # A proxy in front may terminate TLS, so allowed hosts may also come from https.
-        origins = {f"http://{h}" for h in hosts} | {f"https://{h}" for h in args.allowed_host}
+        origins = {f"http://{h}" for h in hosts} | {f"https://{h}" for h in allowed}
         origin = self.headers.get("Origin")
-        if origin and origin not in origins:
+        if origin and origin.lower() not in origins:
             return True
         return self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json"
 
@@ -504,7 +507,10 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    server = http.server.ThreadingHTTPServer((args.bind, PORT), DetourHandler)
+    class _Server(http.server.ThreadingHTTPServer):
+        address_family = socket.AF_INET6 if ":" in args.bind else socket.AF_INET
+
+    server = _Server((args.bind, PORT), DetourHandler)
     print(f"Serving nix-detour dashboard at http://{args.bind}:{PORT}")
     try:
         server.serve_forever()
