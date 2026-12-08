@@ -376,9 +376,10 @@ case "$command" in
           hash=$(nar_hash "$owner_repo")
           # Reload and merge under lock so concurrent removals/additions are preserved.
           # shellcheck disable=SC2016  # jq program
-          update_entries --arg n "$k" --arg rev "$rev" --arg h "$hash" \
-            'if has($n) then .[$n].rev = $rev | .[$n].narHash = $h else . end'
-          if entries | jq -e --arg n "$k" 'has($n)' >/dev/null; then
+          update_entries --arg n "$k" --arg rev "$rev" --arg h "$hash" --argjson pr "$pr_num" --arg or "$owner_repo" \
+            'if has($n) and .[$n].pr == $pr and "\(.[$n].owner)/\(.[$n].repo)" == $or then .[$n].rev = $rev | .[$n].narHash = $h else . end'
+          if entries | jq -e --arg n "$k" --arg rev "$rev" --argjson pr "$pr_num" --arg or "$owner_repo" \
+            '.[$n].rev == $rev and .[$n].pr == $pr and "\(.[$n].owner)/\(.[$n].repo)" == $or' >/dev/null; then
             echo "$k updated to ${rev:0:12} ($hash)"
           fi
         fi
@@ -422,7 +423,8 @@ case "$command" in
       while IFS=$'\x1f' read -r n p r a; do printf '%-24s %-8s %-12s %s\n' "$n" "$p" "$r" "$a"; done
     ;;
   eval)
-    need_entry
+    [[ -n $name ]] || die "$command needs the name of the entry"
+    valid_name "$name"
     flake_ref=$(to_flake "$flake")
     nix eval --json "$flake_ref#nixpkgsPrs.$(system).\"$name\".packages" \
       --apply 'builtins.mapAttrs (_: p: p.drvPath)' | jq -r 'to_entries[] | "\(.key) \(.value)"'

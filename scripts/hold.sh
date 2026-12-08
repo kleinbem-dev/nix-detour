@@ -92,9 +92,11 @@ if [[ -e $HOLDS ]]; then
 fi
 
 round="$results"
-for n in 1 2 3 4 5 6; do
+adds=0 round_num=0
+while true; do
   mapfile -t names < <(awk '$1 == "broken" {print $2}' "$round" | sort -u)
   new=()
+  removed=false
   for name in "${names[@]}"; do
     if has "$name" "${failed[@]}"; then
       continue
@@ -103,30 +105,46 @@ for n in 1 2 3 4 5 6; do
       failed+=("$name")
       mapfile -t held < <(printf '%s\n' "${held[@]}" | grep -vxF -- "$name" || true)
       "${cli[@]}" hold remove --file "$HOLDS" -- "$name"
+      removed=true
     elif $checked && jq -e --arg n "$name" 'has($n)' "$RUNNER_TEMP/holds.before" >/dev/null; then
       failed+=("$name")
     else
       new+=("$name")
     fi
   done
-  ((${#new[@]})) || break
+  if ((${#new[@]} == 0)) && ! $removed; then
+    break
+  fi
   if ! $checked; then
     unchecked=("${new[@]}")
     break
   fi
-  if ((n == 6)); then
-    unchecked=("${new[@]}")
-    break
+  if ((${#new[@]})); then
+    if ((adds >= 5)); then
+      for name in "${new[@]}"; do
+        has "$name" "${unchecked[@]}" || unchecked+=("$name")
+      done
+      if ! $removed || ((${#held[@]} == 0)); then
+        break
+      fi
+    else
+      ((++adds))
+      for name in "${new[@]}"; do
+        "${cli[@]}" hold add --file "$HOLDS" --flake "$holds_flake" --from "$previous" \
+          --reason "Broken by the lock update: $(reason "$name")" -- "$name"
+        held+=("$name")
+      done
+    fi
   fi
-  for name in "${new[@]}"; do
-    "${cli[@]}" hold add --file "$HOLDS" --flake "$holds_flake" --from "$previous" \
-      --reason "Broken by the lock update: $(reason "$name")" -- "$name"
-    held+=("$name")
-  done
-  round="$RUNNER_TEMP/round$n.txt"
+  ((++round_num))
+  round="$RUNNER_TEMP/round$round_num.txt"
   # A command substitution, so a failing run fails the step instead of
   # passing for "nothing fails any more".
-  output=$("$here/update.sh" "$FLAKE" "${args[@]}")
+  if ! output=$("$here/update.sh" "$FLAKE" "${args[@]}"); then
+    [[ -n $output ]] && printf '%s\n' "$output"
+    cp "$RUNNER_TEMP/holds.before" "$HOLDS"
+    exit 1
+  fi
   printf '%s\n' "$output" | tee "$round" >>"$all"
 done
 mapfile -t unattributed < <(awk '$1 == "unattributed" {print $2}' "$round" | sort -u)
@@ -149,11 +167,14 @@ done
 # hold. A failed read stops here: committing over a file we couldn't read
 # would drop its holds.
 ahead=()
+holds_base=""
 if $checked && [[ -n $holds_repo ]] && ((${#held[@]} + ${#failed[@]})); then
   if [[ -d $holds_repo ]]; then
+    holds_base=$(git -C "$holds_repo" rev-parse HEAD)
     current=$(git -C "$holds_repo" show "HEAD:$holds_file")
   else
-    current=$(GH_TOKEN="${HOLDS_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$holds_repo/contents/$holds_file" \
+    holds_base=$(GH_TOKEN="${HOLDS_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$holds_repo/git/ref/heads/main" --jq .object.sha)
+    current=$(GH_TOKEN="${HOLDS_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$holds_repo/contents/$holds_file?ref=$holds_base" \
       -H "Accept: application/vnd.github.raw")
   fi
   jq -e 'type == "object"' <<<"$current" >/dev/null || { echo "$holds_repo: $holds_file is not a JSON object" >&2; exit 1; }
@@ -273,7 +294,7 @@ if $checked; then
 
 Found by the nix-detour update action on ${GITHUB_REPOSITORY:-the lock update}."
       (cd "$clone" && GITHUB_REPOSITORY="$holds_repo" GH_TOKEN="${HOLDS_TOKEN:-${GH_TOKEN:-}}" \
-        "$here/open-signed-pr.sh" nix-detour/holds "chore: hold ${held[*]}" "$body" "$holds_file")
+        EXPECTED_BASE="$holds_base" "$here/open-signed-pr.sh" nix-detour/holds "chore: hold ${held[*]}" "$body" "$holds_file")
     else
       "$here/commit-signed.sh" "$BRANCH" "chore: hold ${held[*]}" "$HOLDS"
     fi

@@ -3,7 +3,8 @@
 #
 # Resets BRANCH to main and commits PATH... (a missing PATH is deleted) via GraphQL
 # createCommitOnBranch, so GitHub signs it with no key in CI. Then opens a PR with
-# squash auto-merge, or a draft (--draft). Needs GH_TOKEN and GITHUB_REPOSITORY.
+# squash auto-merge, or a draft (--draft). Fails if main moved since EXPECTED_BASE
+# (when set, the commit PATH... were computed on). Needs GH_TOKEN and GITHUB_REPOSITORY.
 set -euo pipefail
 
 branch="$1" title="$2" body="$3"
@@ -16,17 +17,25 @@ fi
 repo="${GITHUB_REPOSITORY:?}"
 
 main_sha=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
+if [[ -n ${EXPECTED_BASE:-} && $main_sha != "$EXPECTED_BASE" ]]; then
+  echo "open-signed-pr.sh: main moved from $EXPECTED_BASE to $main_sha" >&2
+  exit 1
+fi
 if gh api "repos/$repo/git/ref/heads/$branch" >/dev/null 2>&1; then
   gh api -X PATCH "repos/$repo/git/refs/heads/$branch" -f sha="$main_sha" -F force=true >/dev/null
 else
   gh api "repos/$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$main_sha" >/dev/null
 fi
 
+tmp_b64=$(mktemp)
+trap 'rm -f "$tmp_b64"' EXIT
+
 additions='[]' deletions='[]'
 for path in "$@"; do
   if [[ -e $path ]]; then
     # Files, not arguments: a file's base64 can be longer than one argument may be.
-    additions=$(jq --arg p "$path" --rawfile c <(base64 <"$path" | tr -d '\n') '. + [{path: $p, contents: $c}]' <<<"$additions")
+    base64 <"$path" | tr -d '\n' >"$tmp_b64"
+    additions=$(jq --arg p "$path" --rawfile c "$tmp_b64" '. + [{path: $p, contents: $c}]' <<<"$additions")
   else
     deletions=$(jq --arg p "$path" '. + [{path: $p}]' <<<"$deletions")
   fi
