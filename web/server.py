@@ -29,6 +29,14 @@ parser.add_argument("--data-dir", type=str, default="", help="Directory containi
 parser.add_argument("--holds", type=str, default="", help="Path to held-packages.json")
 parser.add_argument("--prs", type=str, default="", help="Path to nixpkgs-prs.json")
 parser.add_argument("--cli", type=str, default="", help="Path to nix-detour CLI (default: from PATH)")
+parser.add_argument("--bind", type=str, default="127.0.0.1", help="Address to listen on (default: 127.0.0.1)")
+parser.add_argument(
+    "--allowed-host",
+    action="append",
+    default=[],
+    metavar="HOST",
+    help="Extra Host header to accept, such as the name a reverse proxy serves the dashboard at (repeatable)",
+)
 
 args, _ = parser.parse_known_args()
 
@@ -337,13 +345,16 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def _forbidden(self, post: bool) -> bool:
-        hosts = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        local = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        hosts = local | set(args.allowed_host)
         if self.headers.get("Host", "") not in hosts:
             return True
         if not post:
             return False
+        # A proxy in front may terminate TLS, so allowed hosts may also come from https.
+        origins = {f"http://{h}" for h in hosts} | {f"https://{h}" for h in args.allowed_host}
         origin = self.headers.get("Origin")
-        if origin and origin not in {f"http://{h}" for h in hosts}:
+        if origin and origin not in origins:
             return True
         return self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json"
 
@@ -493,8 +504,8 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), DetourHandler)
-    print(f"Serving nix-detour dashboard at http://127.0.0.1:{PORT}")
+    server = http.server.ThreadingHTTPServer((args.bind, PORT), DetourHandler)
+    print(f"Serving nix-detour dashboard at http://{args.bind}:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
