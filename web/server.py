@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -29,6 +30,14 @@ parser.add_argument("--data-dir", type=str, default="", help="Directory containi
 parser.add_argument("--holds", type=str, default="", help="Path to held-packages.json")
 parser.add_argument("--prs", type=str, default="", help="Path to nixpkgs-prs.json")
 parser.add_argument("--cli", type=str, default="", help="Path to nix-detour CLI (default: from PATH)")
+parser.add_argument("--bind", type=str, default="127.0.0.1", help="Address to listen on (default: 127.0.0.1)")
+parser.add_argument(
+    "--allowed-host",
+    action="append",
+    default=[],
+    metavar="HOST",
+    help="Extra Host header to accept, such as the name a reverse proxy serves the dashboard at (repeatable)",
+)
 
 args, _ = parser.parse_known_args()
 
@@ -50,6 +59,7 @@ log = logging.getLogger("nix-detour")
 PR_CACHE: dict[str, tuple[float, dict]] = {}
 CACHE_LOCK = threading.Lock()
 FILE_LOCK = threading.Lock()
+CLI_LOCK = threading.Lock()
 
 
 def _detect_git_root() -> str | None:
@@ -198,7 +208,8 @@ def fetch_pr_status(pr_number: int, upstream: str = "NixOS/nixpkgs", channel: st
 def hold_add_argv(name: str, kind: str, entry: dict, target: str) -> list[str]:
     if not valid_name(name):
         raise ValueError(f"invalid package name {name!r}")
-    src = entry.get("from", "current")
+    default_from = "current" if kind == "fix" else "previous"
+    src = entry.get("from", default_from)
     if isinstance(src, dict):
         src = src.get("rev", "")
     if not isinstance(src, str) or not src or src.startswith("-"):
@@ -335,13 +346,18 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def _forbidden(self, post: bool) -> bool:
-        hosts = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
-        if self.headers.get("Host", "") not in hosts:
+        # Host names are case-insensitive.
+        allowed = {h.lower() for h in args.allowed_host}
+        local = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        hosts = local | allowed
+        if self.headers.get("Host", "").lower() not in hosts:
             return True
         if not post:
             return False
+        # A proxy in front may terminate TLS, so allowed hosts may also come from https.
+        origins = {f"http://{h}" for h in hosts} | {f"https://{h}" for h in allowed}
         origin = self.headers.get("Origin")
-        if origin and origin not in {f"http://{h}" for h in hosts}:
+        if origin and origin.lower() not in origins:
             return True
         return self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json"
 
@@ -360,7 +376,7 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
 
     def _run_cli(self, argv: list[str], target: str, timeout: int) -> None:
         try:
-            with FILE_LOCK:
+            with CLI_LOCK:
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 res = subprocess.run(argv, cwd=os.path.dirname(target), capture_output=True, text=True, timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
@@ -484,15 +500,18 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
             target, _ = resolve_file(args.holds, "held-packages.json")
             argv = [CLI, "hold", "remove", "--file", target, "--", name]
         else:
-            target, _ = resolve_file(args.holds, "held-packages.json")
-            argv = [CLI, "release", "--", name, os.path.dirname(target)]
+            self._send_json(400, {"ok": False, "error": "kind must be hold, fix, or pr"})
+            return
         self._run_cli(argv, target, timeout=30)
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), DetourHandler)
-    print(f"Serving nix-detour dashboard at http://127.0.0.1:{PORT}")
+    class _Server(http.server.ThreadingHTTPServer):
+        address_family = socket.AF_INET6 if ":" in args.bind else socket.AF_INET
+
+    server = _Server((args.bind, PORT), DetourHandler)
+    print(f"Serving nix-detour dashboard at http://{args.bind}:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
