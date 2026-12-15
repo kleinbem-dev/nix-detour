@@ -10,7 +10,7 @@
 set -euo pipefail
 
 # An entry's name allows what a branch name doesn't: "..", a trailing "." or ".lock".
-branch=$(sed -E 's/[^A-Za-z0-9_+./-]/-/g; s/\.\.+/./g; s/\.lock$/-lock/; s/\.$//' <<<"$1")
+branch=$(sed -E 's/[^A-Za-z0-9_+./-]/-/g; s/\.\.+/./g; s/\.+$//; s/\.lock$/-lock/' <<<"$1")
 title="$2" body="$3"
 shift 3
 draft=false
