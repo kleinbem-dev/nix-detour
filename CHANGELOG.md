@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-15)
 
 - NixOS module `nixosModules.web` (`services.nix-detour-web`): the dashboard
   as a user service of one user, with its listen address, allowed hosts and
