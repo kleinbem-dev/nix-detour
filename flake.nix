@@ -100,9 +100,23 @@
         #   prs: its nixpkgs-prs.json (a path) or the same as an attrset
         mkPrs = { prs }: import ./prs.nix { inherit lib prs; };
 
-        # What the update action checks (see watch.nix): lib.watch.nixos
-        # nixosSystem, or lib.watch.packages { pkgs, packages }.
+        # What the update action checks (see watch.nix): lib.watch.hosts
+        # nixosConfigurations for both outputs, lib.watch.nixos nixosSystem,
+        # or lib.watch.packages { pkgs, packages }.
         watch = import ./watch.nix { inherit lib; };
+      };
+
+      # services.nix-detour-web: the dashboard as a user service (see module.nix).
+      nixosModules = {
+        web =
+          { pkgs, ... }:
+          {
+            imports = [ ./module.nix ];
+            services.nix-detour-web.package =
+              lib.mkDefault
+                self.packages.${pkgs.stdenv.hostPlatform.system}.nix-detour;
+          };
+        default = self.nixosModules.web;
       };
 
       packages = forAllSystems (
@@ -160,6 +174,7 @@
             nix-detour
             ;
           inherit (self.lib) mkHolds watch;
+          nixosModule = self.nixosModules.web;
           mkPrs = args: import ./prs.nix ({ inherit lib; } // args);
         })
         // {

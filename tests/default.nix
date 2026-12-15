@@ -8,6 +8,7 @@
   mkHolds,
   mkPrs,
   watch,
+  nixosModule,
   nix-detour,
 }:
 let
@@ -667,6 +668,126 @@ let
       expected = [
         "hello"
       ];
+    };
+    # Both outputs for a flake's hosts, by system; a shared package once.
+    testWatchHosts = {
+      expr =
+        let
+          host = packages: {
+            pkgs = brokenPkgs;
+            config = {
+              environment.systemPackages = packages;
+              system.build.toplevel = brokenPkgs.hello;
+            };
+          };
+          outputs = watch.hosts {
+            a = host [ brokenPkgs.hello ];
+            b = host [
+              brokenPkgs.hello
+              brokenPkgs.figlet
+            ];
+          };
+        in
+        {
+          watch = lib.mapAttrs (_: builtins.attrNames) outputs.nixDetourWatch;
+          targets = lib.mapAttrs (_: builtins.attrNames) outputs.nixDetourTargets;
+          target = outputs.nixDetourTargets.${system}.a.target.outPath == brokenPkgs.hello.outPath;
+          shared = outputs.nixDetourWatch.${system}.hello.drvPath == brokenPkgs.hello.drvPath;
+          broken = (builtins.tryEval outputs.nixDetourWatch.${system}.figlet.drvPath).success;
+        };
+      expected = {
+        watch.${system} = [
+          "figlet"
+          "hello"
+        ];
+        targets.${system} = [
+          "a"
+          "b"
+        ];
+        target = true;
+        shared = true;
+        broken = false;
+      };
+    };
+    # Two hosts that build hello differently: one watched derivation that
+    # needs both, so neither host's build goes unchecked.
+    testWatchHostsVariants = {
+      expr =
+        let
+          otherPkgs = brokenPkgs.extend (
+            _: prev: { hello = prev.hello.overrideAttrs { DETOUR_VARIANT = "1"; }; }
+          );
+          host = pkgs: {
+            inherit pkgs;
+            config = {
+              environment.systemPackages = [ pkgs.hello ];
+              system.build.toplevel = pkgs.hello;
+            };
+          };
+          watched =
+            (watch.hosts {
+              a = host brokenPkgs;
+              b = host otherPkgs;
+            }).nixDetourWatch.${system}.hello;
+          inputs = builtins.attrNames (builtins.getContext watched.buildCommand);
+        in
+        {
+          inherit (watched) name;
+          needsBoth = lib.all (p: lib.elem p.drvPath inputs) [
+            brokenPkgs.hello
+            otherPkgs.hello
+          ];
+        };
+      expected = {
+        name = "hello-variants";
+        needsBoth = true;
+      };
+    };
+    # The NixOS module: a user service of that user, with the server's flags.
+    testNixosModule = {
+      expr =
+        let
+          unit =
+            (import "${nixpkgs}/nixos/lib/eval-config.nix" {
+              inherit system;
+              modules = [
+                nixosModule
+                {
+                  services.nix-detour-web = {
+                    enable = true;
+                    user = "me";
+                    port = 8385;
+                    listenAddress = "0.0.0.0";
+                    allowedHosts = [ "detour.example.org" ];
+                    holdsFile = "/src/100% mine/held-packages.json";
+                    prsFile = "/src/nixpkgs-prs.json";
+                  };
+                }
+              ];
+            }).config.systemd.user.services.nix-detour-web;
+        in
+        {
+          inherit (unit.unitConfig) ConditionUser;
+          command = unit.serviceConfig.ExecStart;
+        };
+      expected = {
+        ConditionUser = "me";
+        # Each argument quoted for systemd, its % doubled.
+        command = lib.concatMapStringsSep " " builtins.toJSON [
+          (lib.getExe nix-detour)
+          "web"
+          "--port"
+          "8385"
+          "--bind"
+          "0.0.0.0"
+          "--holds"
+          "/src/100%% mine/held-packages.json"
+          "--prs"
+          "/src/nixpkgs-prs.json"
+          "--allowed-host"
+          "detour.example.org"
+        ];
+      };
     };
     testWatchTarget = {
       expr =
@@ -1650,7 +1771,16 @@ in
             bash "$scripts/hold.sh" round0.txt
           grep -qx 'held=pkgA' gh_out
           grep -qx 'failed=pkgB' gh_out
+          grep -qx 'clean=false' gh_out
           test "$(cat held-packages.json)" = '{}'
+          # Nothing broken: clean.
+          : > nothing.txt
+          : > gh_out
+          PATH="$TMPDIR/mockbin:$PATH" \
+            FLAKE=. HOLDS=held-packages.json INPUT=nixpkgs BASE=main MODE=report BRANCH=main BUILD=false \
+            RUNNER_TEMP=$PWD/rtemp GITHUB_OUTPUT=$PWD/gh_out GITHUB_STEP_SUMMARY=$PWD/gh_summary \
+            bash "$scripts/hold.sh" nothing.txt
+          grep -qx 'clean=true' gh_out
 
           # Commit mode rejects mismatched EXPECTED_HEAD and pull_request events without EXPECTED_HEAD
           if PATH="$TMPDIR/mockbin:$PATH" FLAKE=. HOLDS=held-packages.json INPUT=nixpkgs BASE=main MODE=commit BRANCH=main BUILD=false \
@@ -1750,6 +1880,46 @@ in
           grep -qx 'pr edit pin/foo= --base trunk --title new title --body new body' "$TMPDIR/gh_calls"
           grep -qx 'pr merge pin/foo= --auto --squash' "$TMPDIR/gh_calls"
         )
+
+        # comment.sh: one comment per PR and check, written, updated, and
+        # removed once the PR no longer moves the input.
+        cat << 'EOF' > mockbin/gh
+        #!${pkgs.runtimeShell}
+        echo "$*" >> "$TMPDIR/gh_calls"
+        case "$*" in
+          "api repos/o/r/issues/7/comments --paginate"*) cat "$TMPDIR/comment_ids" ;;
+        esac
+        EOF
+        chmod +x mockbin/gh
+        printf 'Nothing fails.\n' > report.md
+        comment() {
+          : > gh_calls
+          PATH="$PWD/mockbin:$PATH" GITHUB_REPOSITORY=o/r PR=7 KEY="./. nixpkgs" RUN_URL=https://example.org/run \
+            bash "$scripts/comment.sh" report.md
+        }
+        : > comment_ids
+        MOVED=true OUTCOME=success comment
+        # Only a bot's comment with this check's marker is looked for.
+        grep -qF '.user.type == "Bot" and (.body | startswith("<!-- nix-detour update: ./. nixpkgs -->"))' gh_calls
+        grep -q '^api repos/o/r/issues/7/comments -f body=<!-- nix-detour update: ./. nixpkgs -->' gh_calls
+        grep -qx 'Nothing fails.' gh_calls
+        grep -qx 'Run: https://example.org/run' gh_calls
+        # A failed check replaces the report instead of leaving an older one.
+        MOVED=true OUTCOME=failure comment
+        grep -qx 'The check did not finish, so there is no report for this commit.' gh_calls
+        if grep -qx 'Nothing fails.' gh_calls; then echo "a failed check kept the old report" >&2; exit 1; fi
+        # Two runs at once left two: the first is kept, the other removed.
+        printf '41\n42\n' > comment_ids
+        MOVED=true OUTCOME=success comment
+        grep -q '^api -X PATCH repos/o/r/issues/comments/41 -f body=' gh_calls
+        grep -qx 'api -X DELETE repos/o/r/issues/comments/42' gh_calls
+        if grep -qx 'api -X DELETE repos/o/r/issues/comments/41' gh_calls; then echo "the kept comment was removed" >&2; exit 1; fi
+        MOVED=false comment
+        grep -qx 'api -X DELETE repos/o/r/issues/comments/41' gh_calls
+        grep -qx 'api -X DELETE repos/o/r/issues/comments/42' gh_calls
+        : > comment_ids
+        MOVED=false comment
+        test "$(wc -l < gh_calls)" = 1
 
         touch $out
       '';

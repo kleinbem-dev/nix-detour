@@ -58,6 +58,13 @@ inputs:
       their fixed-output derivations (a stale hash shows there, in minutes),
       "false" only evaluates
     default: "true"
+  comment:
+    description: >-
+      "true": on a pull_request event, keep one comment with the report on the
+      PR (per flake and input), updated on each run; with skip-unmoved, removed
+      once the PR no longer moves `input`. A run that fails says so there. The
+      token needs pull-requests write
+    default: "false"
 outputs:
   held:
     description: The packages held (mode commit; empty when a failed download left a hold unverified and nothing was committed) or to hold (mode report), separated by spaces
@@ -77,6 +84,9 @@ outputs:
   moved:
     description: '"true" when the lock moves `input` from `base`''s revision ("true" too without skip-unmoved, which doesn''t compare)'
     value: ${{ steps.moved.outputs.moved }}
+  clean:
+    description: '"true" when nothing fails (the report says so) or the lock did not move `input`; "false" when anything is held, fails or could not be checked'
+    value: ${{ steps.moved.outputs.moved != 'true' && 'true' || steps.hold.outputs.clean }}
   report:
     description: A Markdown report of all of these
     value: ${{ steps.hold.outputs.report }}
@@ -150,3 +160,16 @@ runs:
         HOLDS_INPUT: ${{ inputs.holds-input }}
         HOLDS_TOKEN: ${{ inputs.holds-token }}
       run: '"$GITHUB_ACTION_PATH/../scripts/hold.sh" "$RUNNER_TEMP/update.txt"'
+
+    - name: Comment the report on the PR
+      # Also after a failed check: an older report would contradict it.
+      if: (!cancelled()) && inputs.comment == 'true' && github.event.pull_request.number
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token || env.GITHUB_TOKEN || github.token }}
+        PR: ${{ github.event.pull_request.number }}
+        MOVED: ${{ steps.moved.outputs.moved }}
+        OUTCOME: ${{ steps.hold.outcome }}
+        KEY: ${{ inputs.directory }}/${{ inputs.flake }} ${{ inputs.input }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: '"$GITHUB_ACTION_PATH/../scripts/comment.sh" "$RUNNER_TEMP/report.md"'
