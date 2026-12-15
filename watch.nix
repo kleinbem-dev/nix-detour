@@ -1,5 +1,5 @@
 # What the update action checks after a lock update. Only top-level attributes
-# can be held, so a package is watched when the attribute of its name is the same
+# are watched: a package counts when the attribute of its name is the same
 # package; a broken one (outPath throws) matches an attribute that throws too.
 { lib }:
 let
@@ -82,9 +82,6 @@ let
     lib.filterAttrs (_: drvs: drvs != [ ]) (
       lib.genAttrs (lib.filter (name: lib.hasAttrByPath (lib.splitString "." name) pkgs) names) check
     );
-in
-{
-  inherit packages unreached;
 
   # A NixOS configuration as a target (nixDetourTargets): when its toplevel
   # fails to evaluate, the package to hold is found from the error's trace,
@@ -110,5 +107,33 @@ in
     packages {
       inherit pkgs;
       packages = config.environment.systemPackages ++ home;
+    };
+in
+{
+  inherit
+    packages
+    unreached
+    target
+    nixos
+    ;
+
+  # Both flake outputs for a set of NixOS configurations (nixosConfigurations,
+  # or some of them), grouped by their system:
+  #   inherit (nix-detour.lib.watch.hosts self.nixosConfigurations) nixDetourWatch nixDetourTargets;
+  # A package two hosts of a system share is watched once.
+  hosts =
+    configurations:
+    let
+      bySystem = lib.groupBy (name: configurations.${name}.pkgs.stdenv.hostPlatform.system) (
+        lib.attrNames configurations
+      );
+    in
+    {
+      nixDetourWatch = lib.mapAttrs (
+        _: names: lib.foldl' (watched: name: watched // nixos configurations.${name}) { } names
+      ) bySystem;
+      nixDetourTargets = lib.mapAttrs (
+        _: names: lib.genAttrs names (name: target configurations.${name})
+      ) bySystem;
     };
 }

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- NixOS module `nixosModules.web` (`services.nix-detour-web`): the dashboard
+  as a user service of one user, with its listen address, allowed hosts and
+  the two files it edits.
+- `lib.watch.hosts nixosConfigurations` gives both `nixDetourWatch` and
+  `nixDetourTargets` for a flake's hosts, grouped by system.
+- hold-release action: the new `release` output lists the holds that can go,
+  and passed back as the `release` input it opens their PRs without building
+  again. For tokens that expire during the builds: on 2026-12-07 and
+  2026-12-14 kleinbem/nix-detour-fleet's release checks ran 108 and 70
+  minutes, its App token was gone after 60, and two ready fixes got no PR.
+- Update action: `comment: true` keeps the report as one comment on the PR,
+  updated on each run and removed once the PR no longer moves the input. The
+  new `clean` output is `"true"` when nothing fails, so a workflow fails on
+  one condition instead of five outputs.
 - Dashboard behind a reverse proxy: `web --bind ADDRESS` sets the listen
   address and each `--allowed-host NAME` adds a name the proxy serves it as.
   It also answers on the IPv6 loopback (`[::1]`).

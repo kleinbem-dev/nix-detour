@@ -190,6 +190,22 @@ By default the server listens on `127.0.0.1` and answers only requests for
 address and each `--allowed-host` adds a name the proxy forwards it as. The
 dashboard has no login of its own: put it behind one, or on a private network.
 
+On NixOS, the flake's module runs it as a user service of one user (it edits
+that user's checkouts and uses their `gh` login):
+
+```nix
+imports = [ inputs.nix-detour.nixosModules.web ];
+services.nix-detour-web = {
+  enable = true;
+  user = "me";
+  holdsFile = "/home/me/src/my-flake/held-packages.json";
+  prsFile = "/home/me/src/my-flake/nixpkgs-prs.json";
+  # Behind a reverse proxy:
+  # listenAddress = "0.0.0.0";
+  # allowedHosts = [ "detour.example.org" ];
+};
+```
+
 Launches an interactive local Svelte 5 dashboard to visualize active holds,
 fixes, and PR detours across your fleet. It provides live two-way sync with
 `held-packages.json` and `nixpkgs-prs.json` (in the current directory, enclosing
@@ -205,7 +221,11 @@ and offers one-click release and CLI copy actions.
    opens a PR removing the hold once it builds. Its `stale` output lists the holds
    older than 14 days, for your own alert. To release only what builds on
    every system, run it with `open-prs: false` on the other runners and pass
-   their `held` output to the opening run's `keep`. A consumer whose nixpkgs is older
+   their `held` output to the opening run's `keep`. A token that doesn't
+   outlive the builds (a GitHub App token lasts an hour) fails the PRs with
+   "Bad credentials": build with `open-prs: false`, mint the token, then run
+   the action again (if that run's `release` output isn't empty) with it as
+   `release`, which only opens the PRs. A consumer whose nixpkgs is older
    keeps failing its lock check until it catches up, so nothing breaks in
    between.
 3. **Alert:** a hold older than 14 days misses the fixes of the newer
@@ -261,6 +281,9 @@ nixDetourTargets.x86_64-linux.myhost = inputs.nix-detour.lib.watch.target self.n
 # users' home.packages.
 nixDetourWatch.x86_64-linux = inputs.nix-detour.lib.watch.nixos self.nixosConfigurations.myhost;
 # or: lib.watch.packages { inherit pkgs; packages = [ ... ]; }
+
+# Or both outputs for all your hosts (or some of them), grouped by system:
+inherit (inputs.nix-detour.lib.watch.hosts self.nixosConfigurations) nixDetourWatch nixDetourTargets;
 ```
 
 Only top-level packages can be held, so only those are found. Targets are
@@ -286,7 +309,9 @@ Commit mode needs the checkout to be the commit it commits onto: on a
 `ref: ${{ github.event.pull_request.head.sha }}`), not the merge commit. The
 holds go to the PR branch as one signed commit; the hold-release action
 removes them again once nixos-unstable has the fix. `held`, `failed` and a
-Markdown `report` are outputs, for a PR comment or an issue. `build: false`
+Markdown `report` are outputs, for an issue or your own message; `clean` is
+`"true"` when nothing fails. `comment: true` keeps the report as one comment on
+the PR (the token needs pull-requests write). `build: false`
 only evaluates (for big closures such as CUDA, where substituters decide);
 `build: fetches` builds only the fixed-output derivations of the watched
 packages no substituter has (sources, vendored dependencies), so a package
@@ -320,9 +345,10 @@ jobs:
           skip-unmoved: true
           base: ${{ github.base_ref }}
           build: true       # fetches misses packages that fail to compile
-      # unavailable: a download failed, so those weren't checked
-      - if: steps.holds.outputs.held != '' || steps.holds.outputs.failed != '' || steps.holds.outputs.unavailable != ''
-        run: exit 1         # or comment steps.holds.outputs.report on the PR
+          comment: true     # the report as one PR comment (pull-requests: write)
+      # Not clean: something is to hold, fails, or wasn't checked (a download failed)
+      - if: steps.holds.outputs.clean == 'false'
+        run: exit 1
 ```
 
 `build: fetches` finds stale hashes but not a package that fails while

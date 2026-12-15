@@ -315,6 +315,8 @@ fi
   echo "unavailable=${unavailable[*]}"
   echo "ahead=${ahead[*]}"
   echo "unreached=${unreached[*]}"
+  # What "Nothing fails." in the report means.
+  if grep -qx 'Nothing fails\.' "$RUNNER_TEMP/report.md"; then echo "clean=true"; else echo "clean=false"; fi
   echo "report<<NIX_DETOUR_REPORT"
   cat "$RUNNER_TEMP/report.md"
   echo "NIX_DETOUR_REPORT"

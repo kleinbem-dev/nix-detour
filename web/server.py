@@ -21,7 +21,7 @@ RE_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_+.-]*$")
 RE_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 RE_CHANNEL = re.compile(r"^[A-Za-z0-9_./-]+$")
 
-parser = argparse.ArgumentParser(description="nix-detour web dashboard server")
+parser = argparse.ArgumentParser(prog="nix-detour web", description="nix-detour web dashboard server")
 parser.add_argument("port_pos", nargs="?", type=str, help="Optional port (positional)")
 parser.add_argument("static_dir_pos", nargs="?", type=str, help="Optional static dir (positional)")
 parser.add_argument("--port", "-p", type=int, default=8080, help="Port to listen on (default: 8080)")
