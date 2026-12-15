@@ -1,5 +1,6 @@
 # The web dashboard as a systemd user service: it edits that user's checkouts
-# and uses their gh login, which a system service wouldn't find.
+# and uses their gh login, which a system service wouldn't find. It runs while
+# that user has a session; lingering is the user's setting, not this module's.
 {
   config,
   lib,
@@ -21,7 +22,7 @@ in
 
     user = lib.mkOption {
       type = lib.types.str;
-      description = "User whose session runs the dashboard; it edits that user's checkouts and uses their gh login.";
+      description = "User whose session runs the dashboard; it edits that user's checkouts and uses their gh login. On a host where they don't log in, set `users.users.<name>.linger`.";
     };
 
     port = lib.mkOption {

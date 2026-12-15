@@ -6,14 +6,17 @@
   as a user service of one user, with its listen address, allowed hosts and
   the two files it edits.
 - `lib.watch.hosts nixosConfigurations` gives both `nixDetourWatch` and
-  `nixDetourTargets` for a flake's hosts, grouped by system.
-- hold-release action: the new `release` output lists the holds that can go,
-  and passed back as the `release` input it opens their PRs without building
-  again. For tokens that expire during the builds: on 2026-12-07 and
+  `nixDetourTargets` for a flake's hosts, grouped by system. Hosts that
+  build a package differently are watched together under its name.
+- hold-release action: the new `release` output lists the holds that can go.
+  A second run in the same job with `check: false` and that list as `release`
+  opens their PRs without building again. For tokens that expire during the
+  builds: on 2026-12-07 and
   2026-12-14 kleinbem/nix-detour-fleet's release checks ran 108 and 70
   minutes, its App token was gone after 60, and two ready fixes got no PR.
 - Update action: `comment: true` keeps the report as one comment on the PR,
-  updated on each run and removed once the PR no longer moves the input. The
+  updated on each run, replaced by a note when a run fails, and with
+  `skip-unmoved` removed once the PR no longer moves the input. The
   new `clean` output is `"true"` when nothing fails, so a workflow fails on
   one condition instead of five outputs.
 - Dashboard behind a reverse proxy: `web --bind ADDRESS` sets the listen

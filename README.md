@@ -206,6 +206,9 @@ services.nix-detour-web = {
 };
 ```
 
+A user service runs while that user has a session. On a host where they
+don't log in, set `users.users.me.linger = true`.
+
 Launches an interactive local Svelte 5 dashboard to visualize active holds,
 fixes, and PR detours across your fleet. It provides live two-way sync with
 `held-packages.json` and `nixpkgs-prs.json` (in the current directory, enclosing
@@ -224,8 +227,8 @@ and offers one-click release and CLI copy actions.
    their `held` output to the opening run's `keep`. A token that doesn't
    outlive the builds (a GitHub App token lasts an hour) fails the PRs with
    "Bad credentials": build with `open-prs: false`, mint the token, then run
-   the action again (if that run's `release` output isn't empty) with it as
-   `release`, which only opens the PRs. A consumer whose nixpkgs is older
+   the action again in the same job with `check: false` and that run's
+   `release` output as `release`, which only opens the PRs. A consumer whose nixpkgs is older
    keeps failing its lock check until it catches up, so nothing breaks in
    between.
 3. **Alert:** a hold older than 14 days misses the fixes of the newer
@@ -282,7 +285,8 @@ nixDetourTargets.x86_64-linux.myhost = inputs.nix-detour.lib.watch.target self.n
 nixDetourWatch.x86_64-linux = inputs.nix-detour.lib.watch.nixos self.nixosConfigurations.myhost;
 # or: lib.watch.packages { inherit pkgs; packages = [ ... ]; }
 
-# Or both outputs for all your hosts (or some of them), grouped by system:
+# Or both outputs for all your hosts (or some of them), grouped by system.
+# Hosts that build a package differently are watched together under its name.
 inherit (inputs.nix-detour.lib.watch.hosts self.nixosConfigurations) nixDetourWatch nixDetourTargets;
 ```
 
@@ -311,7 +315,9 @@ holds go to the PR branch as one signed commit; the hold-release action
 removes them again once nixos-unstable has the fix. `held`, `failed` and a
 Markdown `report` are outputs, for an issue or your own message; `clean` is
 `"true"` when nothing fails. `comment: true` keeps the report as one comment on
-the PR (the token needs pull-requests write). `build: false`
+the PR (the token needs pull-requests write): updated on each run, replaced by
+a note when a run fails, and with `skip-unmoved` removed once the PR no
+longer moves the input. `build: false`
 only evaluates (for big closures such as CUDA, where substituters decide);
 `build: fetches` builds only the fixed-output derivations of the watched
 packages no substituter has (sources, vendored dependencies), so a package

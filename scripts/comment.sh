@@ -2,41 +2,51 @@
 # Usage: scripts/comment.sh REPORT
 #
 # Keeps one comment with the update action's report (the file REPORT) on pull
-# request PR: written or updated while MOVED is true, removed once the PR no
-# longer moves INPUT. Copies that two runs at once left are removed too.
-# Environment: PR, MOVED, INPUT, RUN_URL, GH_TOKEN (pull
-# requests write) and GITHUB_REPOSITORY.
+# request PR, per KEY (the flake and input that were checked): written or
+# updated after each check, removed when the check was skipped (MOVED is
+# false: the PR no longer moves the input). A check that failed (OUTCOME isn't
+# success) says so instead of leaving an older report. Only a bot's comments
+# are touched, and copies that two runs at once left are removed.
+# Environment: PR, MOVED, OUTCOME, KEY, RUN_URL, GH_TOKEN (pull requests
+# write) and GITHUB_REPOSITORY.
 set -euo pipefail
 
 report="${1:-}"
 repo="${GITHUB_REPOSITORY:?}"
-marker='<!-- nix-detour update -->'
+marker="<!-- nix-detour update: ${KEY:-} -->"
 comments="repos/$repo/issues/$PR/comments"
-# Not `| head -1`: it would end gh early, a failure under pipefail.
-ids=$(gh api "$comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id")
-id=${ids%%$'\n'*}
+# A variable first, so a failed call stops the script; the marker as a JSON
+# string, since KEY is the caller's text.
+found=$(gh api "$comments" --paginate \
+  --jq ".[] | select(.user.type == \"Bot\" and (.body | startswith($(jq -n --arg m "$marker" '$m')))) | .id")
+ids=()
+while IFS= read -r id; do
+  [[ -z $id ]] || ids+=("$id")
+done <<<"$found"
 
 remove() {
-  local i
-  for i in "$@"; do gh api -X DELETE "repos/$repo/issues/comments/$i"; done
+  local id
+  for id in "$@"; do gh api -X DELETE "repos/$repo/issues/comments/$id" >/dev/null; done
 }
-# Unquoted on purpose: one id per word.
-# shellcheck disable=SC2086
-if [[ ${MOVED:-} != true ]]; then
-  remove $ids
+if [[ ${MOVED:-} == false ]]; then
+  ((${#ids[@]} == 0)) || remove "${ids[@]}"
   exit 0
-else
-  remove ${ids#"$id"}
 fi
-[[ -s $report ]] || { echo "comment.sh: no report at $report" >&2; exit 1; }
-body="$marker
-This PR moves \`${INPUT:-nixpkgs}\`. nix-detour's check:
+((${#ids[@]} <= 1)) || remove "${ids[@]:1}"
 
-$(<"$report")${RUN_URL:+
+if [[ ${OUTCOME:-} == success && -s $report ]]; then
+  text=$(<"$report")
+else
+  text="The check did not finish, so there is no report for this commit."
+fi
+body="$marker
+nix-detour's check of this PR:
+
+$text${RUN_URL:+
 
 Run: $RUN_URL}"
-if [[ -n $id ]]; then
-  gh api -X PATCH "repos/$repo/issues/comments/$id" -f body="$body" >/dev/null
+if ((${#ids[@]})); then
+  gh api -X PATCH "repos/$repo/issues/comments/${ids[0]}" -f body="$body" >/dev/null
 else
   gh api "$comments" -f body="$body" >/dev/null
 fi

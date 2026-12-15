@@ -61,8 +61,9 @@ inputs:
   comment:
     description: >-
       "true": on a pull_request event, keep one comment with the report on the
-      PR, updated on each run and removed once the PR no longer moves `input`
-      (the token needs pull-requests write)
+      PR (per flake and input), updated on each run; with skip-unmoved, removed
+      once the PR no longer moves `input`. A run that fails says so there. The
+      token needs pull-requests write
     default: "false"
 outputs:
   held:
@@ -161,12 +162,14 @@ runs:
       run: '"$GITHUB_ACTION_PATH/../scripts/hold.sh" "$RUNNER_TEMP/update.txt"'
 
     - name: Comment the report on the PR
-      if: inputs.comment == 'true' && github.event.pull_request.number
+      # Also after a failed check: an older report would contradict it.
+      if: (!cancelled()) && inputs.comment == 'true' && github.event.pull_request.number
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token || env.GITHUB_TOKEN || github.token }}
         PR: ${{ github.event.pull_request.number }}
         MOVED: ${{ steps.moved.outputs.moved }}
-        INPUT: ${{ inputs.input }}
+        OUTCOME: ${{ steps.hold.outcome }}
+        KEY: ${{ inputs.directory }}/${{ inputs.flake }} ${{ inputs.input }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: '"$GITHUB_ACTION_PATH/../scripts/comment.sh" "$RUNNER_TEMP/report.md"'

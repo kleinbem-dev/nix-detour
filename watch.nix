@@ -120,17 +120,48 @@ in
   # Both flake outputs for a set of NixOS configurations (nixosConfigurations,
   # or some of them), grouped by their system:
   #   inherit (nix-detour.lib.watch.hosts self.nixosConfigurations) nixDetourWatch nixDetourTargets;
-  # A package two hosts of a system share is watched once.
+  # A package two hosts of a system share is watched once. Hosts that build it
+  # differently (another overlay, cudaSupport) are watched together, as one
+  # derivation that needs each variant: the name is what gets held either way.
   hosts =
     configurations:
     let
       bySystem = lib.groupBy (name: configurations.${name}.pkgs.stdenv.hostPlatform.system) (
         lib.attrNames configurations
       );
+      together =
+        pkgs: name: variants:
+        let
+          evaluated = map (p: {
+            inherit p;
+            drv = builtins.tryEval p.drvPath;
+          }) variants;
+          broken = lib.filter (v: !v.drv.success) evaluated;
+          distinct = lib.attrValues (
+            lib.listToAttrs (
+              map (v: lib.nameValuePair (builtins.unsafeDiscardStringContext v.drv.value) v.p) evaluated
+            )
+          );
+        in
+        # A broken variant stays as it is: evaluating it gives the reason.
+        if broken != [ ] then
+          (lib.head broken).p
+        else if lib.length distinct == 1 then
+          lib.head distinct
+        else
+          pkgs.linkFarm "${name}-variants" (
+            lib.imap0 (i: p: {
+              name = toString i;
+              path = p;
+            }) distinct
+          );
     in
     {
       nixDetourWatch = lib.mapAttrs (
-        _: names: lib.foldl' (watched: name: watched // nixos configurations.${name}) { } names
+        _: names:
+        lib.zipAttrsWith (together configurations.${lib.head names}.pkgs) (
+          map (name: nixos configurations.${name}) names
+        )
       ) bySystem;
       nixDetourTargets = lib.mapAttrs (
         _: names: lib.genAttrs names (name: target configurations.${name})
