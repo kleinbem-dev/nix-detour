@@ -8,7 +8,10 @@
   bash,
   coreutils,
   curl,
+  gawk,
   git,
+  gnugrep,
+  gnused,
   jq,
   python3,
   versionCheckHook,
@@ -131,7 +134,10 @@ stdenvNoCC.mkDerivation (finalAttrs: {
           bash
           coreutils
           curl
+          gawk
           git
+          gnugrep
+          gnused
           jq
           python3
         ]

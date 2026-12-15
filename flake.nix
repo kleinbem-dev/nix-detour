@@ -53,12 +53,17 @@
             # NixOS tests of the held packages (`tests`, default nixosTests.<name>):
             # the module is from the current nixpkgs and the package from its hold,
             # so a mismatch only shows at runtime. Run them with your own overlays.
+            # A test inside a set (`postgresql.wal2json`) is named by its path.
             nixosTests =
               pkgs:
               let
-                testsOf = name: entries.${name}.tests or (lib.optional (pkgs.nixosTests ? ${name}) name);
+                path = lib.splitString ".";
+                testsOf =
+                  name: entries.${name}.tests or (lib.optional (lib.hasAttrByPath (path name) pkgs.nixosTests) name);
               in
-              lib.genAttrs (lib.unique (lib.concatMap testsOf (heldIn pkgs))) (test: pkgs.nixosTests.${test});
+              lib.genAttrs (lib.unique (lib.concatMap testsOf (heldIn pkgs))) (
+                test: lib.getAttrFromPath (path test) pkgs.nixosTests
+              );
 
             # Per hold, its `releaseWhen` (default: the package) from a set without
             # the holds; the hold can go once this builds on the newest nixpkgs.
@@ -77,11 +82,10 @@
                   entry = entries.${name};
                   path = lib.splitString "." (entry.releaseWhen or name);
                   pkg = lib.attrByPath path null pkgs;
+                  # Without a version there is no evidence, and the hold stays.
                   versionSatisfied =
-                    if entry ? untilVersion && pkg != null && pkg ? version then
-                      builtins.compareVersions pkg.version entry.untilVersion >= 0
-                    else
-                      true;
+                    !(entry ? untilVersion)
+                    || (pkg ? version && builtins.compareVersions pkg.version entry.untilVersion >= 0);
                 in
                 (if pkg != null && versionSatisfied then pkg else { })
                 // {

@@ -33,20 +33,29 @@ let
 
   # Flat packages as overlay attributes: a package inside a set replaces only
   # its own attribute, the rest of `prev`'s set stays.
+  # One by one, in attrNames' order (a set before the packages inside it), so
+  # a package inside a set of the same entry lands on that set. prev's set is
+  # only read when the entry has none of its own: a removed package's alias throws.
   nest =
     prev: flat:
     let
-      byTop = lib.groupBy (name: lib.head (lib.splitString "." name)) (lib.attrNames flat);
+      path = lib.splitString ".";
+      byTop = lib.groupBy (name: lib.head (path name)) (lib.attrNames flat);
     in
     lib.mapAttrs (
       top: names:
       if names == [ top ] then
         flat.${top}
       else
-        lib.updateManyAttrsByPath (map (name: {
-          path = lib.tail (lib.splitString "." name);
-          update = _: flat.${name};
-        }) names) prev.${top}
+        lib.foldl' (
+          set: name:
+          lib.updateManyAttrsByPath [
+            {
+              path = lib.tail (path name);
+              update = _: flat.${name};
+            }
+          ] set
+        ) (if lib.elem top names then flat.${top} else prev.${top}) (lib.filter (name: name != top) names)
     ) byTop;
 
   pythonPath =
@@ -133,12 +142,23 @@ assert lib.assertMsg (lib.allUnique allPython) "nix-detour prs: a Python package
   # applied to.
   overlay = lib.composeManyExtensions (map entryOverlay (lib.attrValues entries));
 
-  # Without meta.doc: the manual build rejects chapters missing from nixpkgs'
-  # redirects.json. Wrappers keep the function's argument names, since the module
-  # system passes only named arguments. The modules need the overlay too.
+  # Without meta.doc (the module's own, or its plain `config`'s): the manual
+  # build rejects chapters missing from nixpkgs' redirects.json (no-link: that
+  # check is nixpkgs' design, and a PR's chapter is only in the PR). Wrappers keep
+  # the function's argument names, since the module system passes only named
+  # arguments. The modules need the overlay too.
   nixosModules =
     let
-      withoutDoc = module: module // { meta = removeAttrs (module.meta or { }) [ "doc" ]; };
+      strip = set: set // { meta = removeAttrs (set.meta or { }) [ "doc" ]; };
+      withoutDoc =
+        module:
+        let
+          config = module.config or null;
+        in
+        strip module
+        // lib.optionalAttrs (lib.isAttrs config && !(config ? _type) && config ? meta) {
+          config = strip config;
+        };
     in
     lib.concatMapAttrs (
       _: entry:

@@ -173,7 +173,8 @@ if $checked && [[ -n $holds_repo ]] && ((${#held[@]} + ${#failed[@]})); then
     holds_base=$(git -C "$holds_repo" rev-parse HEAD)
     current=$(git -C "$holds_repo" show "HEAD:$holds_file")
   else
-    holds_base=$(GH_TOKEN="${HOLDS_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$holds_repo/git/ref/heads/main" --jq .object.sha)
+    holds_branch=$(GH_TOKEN="${HOLDS_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$holds_repo" --jq .default_branch)
+    holds_base=$(GH_TOKEN="${HOLDS_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$holds_repo/git/ref/heads/$holds_branch" --jq .object.sha)
     current=$(GH_TOKEN="${HOLDS_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$holds_repo/contents/$holds_file?ref=$holds_base" \
       -H "Accept: application/vnd.github.raw")
   fi
@@ -294,7 +295,7 @@ if $checked; then
 
 Found by the nix-detour update action on ${GITHUB_REPOSITORY:-the lock update}."
       (cd "$clone" && GITHUB_REPOSITORY="$holds_repo" GH_TOKEN="${HOLDS_TOKEN:-${GH_TOKEN:-}}" \
-        EXPECTED_BASE="$holds_base" "$here/open-signed-pr.sh" nix-detour/holds "chore: hold ${held[*]}" "$body" "$holds_file")
+        BASE_BRANCH="${holds_branch:-}" EXPECTED_BASE="$holds_base" "$here/open-signed-pr.sh" nix-detour/holds "chore: hold ${held[*]}" "$body" "$holds_file")
     else
       "$here/commit-signed.sh" "$BRANCH" "chore: hold ${held[*]}" "$HOLDS"
     fi

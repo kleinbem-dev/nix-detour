@@ -348,7 +348,10 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
     def _forbidden(self, post: bool) -> bool:
         # Host names are case-insensitive.
         allowed = {h.lower() for h in args.allowed_host}
-        local = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        port = self.server.server_port
+        names = {"127.0.0.1", "localhost", "[::1]"}
+        # On port 80 a browser leaves the port out.
+        local = {f"{n}:{port}" for n in names} | (names if port == 80 else set())
         hosts = local | allowed
         if self.headers.get("Host", "").lower() not in hosts:
             return True
@@ -511,7 +514,8 @@ if __name__ == "__main__":
         address_family = socket.AF_INET6 if ":" in args.bind else socket.AF_INET
 
     server = _Server((args.bind, PORT), DetourHandler)
-    print(f"Serving nix-detour dashboard at http://{args.bind}:{PORT}")
+    host = f"[{args.bind}]" if ":" in args.bind else args.bind
+    print(f"Serving nix-detour dashboard at http://{host}:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
