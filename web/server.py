@@ -349,7 +349,9 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
         # Host names are case-insensitive.
         allowed = {h.lower() for h in args.allowed_host}
         port = self.server.server_port
-        local = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        names = {"127.0.0.1", "localhost", "[::1]"}
+        # On port 80 a browser leaves the port out.
+        local = {f"{n}:{port}" for n in names} | (names if port == 80 else set())
         hosts = local | allowed
         if self.headers.get("Host", "").lower() not in hosts:
             return True

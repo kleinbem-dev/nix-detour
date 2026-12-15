@@ -143,7 +143,8 @@ assert lib.assertMsg (lib.allUnique allPython) "nix-detour prs: a Python package
   overlay = lib.composeManyExtensions (map entryOverlay (lib.attrValues entries));
 
   # Without meta.doc (the module's own, or its plain `config`'s): the manual
-  # build rejects chapters missing from nixpkgs' redirects.json. Wrappers keep
+  # build rejects chapters missing from nixpkgs' redirects.json (no-link: that
+  # check is nixpkgs' design, and a PR's chapter is only in the PR). Wrappers keep
   # the function's argument names, since the module system passes only named
   # arguments. The modules need the overlay too.
   nixosModules =

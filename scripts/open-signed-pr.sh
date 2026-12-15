@@ -9,8 +9,13 @@
 # on). Needs GH_TOKEN and GITHUB_REPOSITORY.
 set -euo pipefail
 
-# An entry's name allows what a branch name doesn't: "..", a trailing "." or ".lock".
-branch=$(sed -E 's/[^A-Za-z0-9_+./-]/-/g; s/\.\.+/./g; s/\.+$//; s/\.lock$/-lock/' <<<"$1")
+# An entry's name allows what a branch name doesn't: "..", a trailing "." or
+# ".lock". Those dots become "=", which no name has, so distinct names keep
+# distinct branches. (Other characters only come from a hand-edited file.)
+branch=${1//[^A-Za-z0-9_+.\/-]/-}
+[[ $branch != *.lock ]] || branch="${branch%.lock}=lock"
+while [[ $branch == *..* ]]; do branch=${branch/../=.}; done
+[[ $branch != *. ]] || branch="${branch%.}="
 title="$2" body="$3"
 shift 3
 draft=false
@@ -60,14 +65,16 @@ jq -n \
 # Resetting the branch makes it identical to its base for an instant, and GitHub
 # sometimes closes an open PR for it right then; reopen it instead. A PR closed
 # by hand is reopened too: the change is still due.
+# no-link: GitHub closes a PR whose head has nothing to merge by design.
 state=$(gh pr list --head "$branch" --state all --limit 1 --json state --jq '.[0].state // empty')
 if [[ $state == CLOSED ]]; then
   gh pr reopen "$branch"
   state=OPEN
 fi
 if [[ $state == OPEN ]]; then
-  # The PR of an earlier run: it describes that run's change (another pin).
-  gh pr edit "$branch" --title "$title" --body "$body" >/dev/null
+  # The PR of an earlier run: it describes that run's change (another pin),
+  # and may target another base than the one its branch was just rebuilt on.
+  gh pr edit "$branch" --base "$base" --title "$title" --body "$body" >/dev/null
 elif $draft; then
   gh pr create --draft --title "$title" --body "$body" --head "$branch" --base "$base"
 else

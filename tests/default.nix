@@ -1720,15 +1720,14 @@ in
           cat << 'EOF' > "$TMPDIR/mockbin/gh"
         #!${pkgs.runtimeShell}
         echo "$*" >> "$TMPDIR/gh_calls"
-        if [ "$1" = "api" ] && [ "$2" = "repos/o/r" ]; then
-          echo "trunk"
-          exit 0
-        fi
-        if [ "$1" = "api" ] && [ "$2" = "repos/o/r/git/ref/heads/trunk" ]; then
-          echo "newersha"
-          exit 0
-        fi
-        exit 1
+        case "$1 $2" in
+          "api repos/o/r") echo trunk ;;
+          "api repos/o/r/git/ref/heads/trunk") echo newersha ;;
+          # The PR branch doesn't exist yet.
+          "api repos/o/r/git/ref/heads/"*) exit 1 ;;
+          "api graphql") cat > "$TMPDIR/graphql.json" ;;
+          "pr list") echo OPEN ;;
+        esac
         EOF
           chmod +x "$TMPDIR/mockbin/gh"
           echo '{}' > holds.json
@@ -1740,6 +1739,16 @@ in
           fi
           grep -q 'trunk moved from oldersha to newersha' moved.err
           test "$(wc -l < "$TMPDIR/gh_calls")" = 2
+
+          # A name a ref can't have gets its own valid branch, on the default
+          # branch; the PR an earlier run opened is retargeted and retitled.
+          : > "$TMPDIR/gh_calls"
+          PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r \
+            bash "$scripts/open-signed-pr.sh" pin/foo. "new title" "new body" holds.json
+          grep -qx 'api repos/o/r/git/refs -f ref=refs/heads/pin/foo= -f sha=newersha' "$TMPDIR/gh_calls"
+          test "$(jq -r '.variables.input | .branch.branchName + " " + .expectedHeadOid' "$TMPDIR/graphql.json")" = "pin/foo= newersha"
+          grep -qx 'pr edit pin/foo= --base trunk --title new title --body new body' "$TMPDIR/gh_calls"
+          grep -qx 'pr merge pin/foo= --auto --squash' "$TMPDIR/gh_calls"
         )
 
         touch $out
