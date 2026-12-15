@@ -721,7 +721,7 @@ let
                     port = 8385;
                     listenAddress = "0.0.0.0";
                     allowedHosts = [ "detour.example.org" ];
-                    holdsFile = "/src/held-packages.json";
+                    holdsFile = "/src/100% mine/held-packages.json";
                     prsFile = "/src/nixpkgs-prs.json";
                   };
                 }
@@ -734,7 +734,21 @@ let
         };
       expected = {
         ConditionUser = "me";
-        command = "${lib.getExe nix-detour} web --port 8385 --bind 0.0.0.0 --holds /src/held-packages.json --prs /src/nixpkgs-prs.json --allowed-host detour.example.org";
+        # Each argument quoted for systemd, its % doubled.
+        command = lib.concatMapStringsSep " " builtins.toJSON [
+          (lib.getExe nix-detour)
+          "web"
+          "--port"
+          "8385"
+          "--bind"
+          "0.0.0.0"
+          "--holds"
+          "/src/100%% mine/held-packages.json"
+          "--prs"
+          "/src/nixpkgs-prs.json"
+          "--allowed-host"
+          "detour.example.org"
+        ];
       };
     };
     testWatchTarget = {
@@ -1850,11 +1864,15 @@ in
         grep -q '^api repos/o/r/issues/7/comments -f body=<!-- nix-detour update -->' gh_calls
         grep -qx 'Nothing fails.' gh_calls
         grep -qx 'Run: https://example.org/run' gh_calls
+        # Two runs at once left two: the first is kept, the other removed.
         printf '41\n42\n' > comment_ids
         MOVED=true comment
         grep -q '^api -X PATCH repos/o/r/issues/comments/41 -f body=' gh_calls
+        grep -qx 'api -X DELETE repos/o/r/issues/comments/42' gh_calls
+        if grep -qx 'api -X DELETE repos/o/r/issues/comments/41' gh_calls; then echo "the kept comment was removed" >&2; exit 1; fi
         MOVED=false comment
         grep -qx 'api -X DELETE repos/o/r/issues/comments/41' gh_calls
+        grep -qx 'api -X DELETE repos/o/r/issues/comments/42' gh_calls
         : > comment_ids
         MOVED=false comment
         test "$(wc -l < gh_calls)" = 1

@@ -4,6 +4,7 @@
   config,
   lib,
   pkgs,
+  utils,
   ...
 }:
 let
@@ -73,7 +74,8 @@ in
       unitConfig.ConditionUser = cfg.user;
       path = cfg.extraPackages;
       serviceConfig = {
-        ExecStart = lib.escapeShellArgs (
+        # systemd's quoting, not a shell's: a path may hold %, $ or a quote.
+        ExecStart = utils.escapeSystemdExecArgs (
           [
             (lib.getExe cfg.package)
             "web"
