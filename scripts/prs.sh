@@ -173,7 +173,8 @@ entries() {
 }
 
 # Acquires a cross-process directory lock, reloads current entries, applies the jq
-# filter, and atomically replaces $file so concurrent mutations are preserved.
+# filter, and atomically replaces $file so concurrent mutations are preserved
+# (mode as a plain write; mktemp's 0600 would hide it from other readers).
 update_entries() {
   local lockdir="${file}.lock" waited=0 cur new tmp
   mkdir -p "$(dirname "$file")"
@@ -186,6 +187,7 @@ update_entries() {
   new=$(jq "$@" <<<"$cur" | jq --indent 2 'to_entries | sort_by(.key) | from_entries') && [[ -n $new ]] \
     || { rmdir "$lockdir" 2>/dev/null || true; trap - EXIT; die "cannot update $file"; }
   tmp=$(mktemp "${file}.XXXXXX")
+  chmod "$(printf '%o' $((0666 & ~$(umask))))" "$tmp"
   printf '%s\n' "$new" >"$tmp"
   mv "$tmp" "$file"
   rmdir "$lockdir" 2>/dev/null || true

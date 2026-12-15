@@ -45,8 +45,9 @@ runs:
       run: |
         set -euo pipefail
         pr=$(jq -r --arg n "$NAME" '.[$n].pr' "$PRS")
+        upstream=$(jq -r --arg n "$NAME" '.[$n].upstream // "NixOS/nixpkgs"' "$PRS")
         EXPECTED_BASE=$(git rev-parse HEAD) \
           "$GITHUB_ACTION_PATH/../scripts/open-signed-pr.sh" "pin/$NAME" "chore($NAME): pin to ${REV:0:12}" \
-          "Pins \`$NAME\` to $REV, the state of NixOS/nixpkgs#$pr to run.
+          "Pins \`$NAME\` to $REV, the state of $upstream#$pr to run.
 
         🤖 Opened by the nix-detour pr pin action." "$PRS"

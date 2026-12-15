@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Usage: scripts/open-signed-pr.sh BRANCH TITLE BODY [--draft] PATH...
 #
-# Resets BRANCH to main and commits PATH... (a missing PATH is deleted) via GraphQL
-# createCommitOnBranch, so GitHub signs it with no key in CI. Then opens a PR with
-# squash auto-merge, or a draft (--draft). Fails if main moved since EXPECTED_BASE
-# (when set, the commit PATH... were computed on). Needs GH_TOKEN and GITHUB_REPOSITORY.
+# Resets BRANCH to the repository's default branch (or BASE_BRANCH) and commits
+# PATH... (a missing PATH is deleted) via GraphQL createCommitOnBranch, so GitHub
+# signs it with no key in CI. Then opens a PR with squash auto-merge, or a draft
+# (--draft); a PR an earlier run opened gets this run's title and body. Fails if
+# the base moved since EXPECTED_BASE (when set, the commit PATH... were computed
+# on). Needs GH_TOKEN and GITHUB_REPOSITORY.
 set -euo pipefail
 
-branch="$1" title="$2" body="$3"
+# An entry's name allows what a branch name doesn't: "..", a trailing "." or ".lock".
+branch=$(sed -E 's/[^A-Za-z0-9_+./-]/-/g; s/\.\.+/./g; s/\.lock$/-lock/; s/\.$//' <<<"$1")
+title="$2" body="$3"
 shift 3
 draft=false
 if [[ ${1:-} == --draft ]]; then
@@ -16,9 +20,10 @@ if [[ ${1:-} == --draft ]]; then
 fi
 repo="${GITHUB_REPOSITORY:?}"
 
-main_sha=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
+base="${BASE_BRANCH:-$(gh api "repos/$repo" --jq .default_branch)}"
+main_sha=$(gh api "repos/$repo/git/ref/heads/$base" --jq .object.sha)
 if [[ -n ${EXPECTED_BASE:-} && $main_sha != "$EXPECTED_BASE" ]]; then
-  echo "open-signed-pr.sh: main moved from $EXPECTED_BASE to $main_sha" >&2
+  echo "open-signed-pr.sh: $base moved from $EXPECTED_BASE to $main_sha" >&2
   exit 1
 fi
 if gh api "repos/$repo/git/ref/heads/$branch" >/dev/null 2>&1; then
@@ -52,18 +57,21 @@ jq -n \
       fileChanges: {additions: $additions[0], deletions: $deletions}
   }}}' | gh api graphql --input - >/dev/null
 
-# Resetting the branch makes it identical to main for an instant, and GitHub
+# Resetting the branch makes it identical to its base for an instant, and GitHub
 # sometimes closes an open PR for it right then; reopen it instead. A PR closed
 # by hand is reopened too: the change is still due.
 state=$(gh pr list --head "$branch" --state all --limit 1 --json state --jq '.[0].state // empty')
 if [[ $state == CLOSED ]]; then
   gh pr reopen "$branch"
-elif [[ $state != OPEN ]]; then
-  if $draft; then
-    gh pr create --draft --title "$title" --body "$body" --head "$branch" --base main
-  else
-    gh pr create --title "$title" --body "$body" --head "$branch" --base main
-  fi
+  state=OPEN
+fi
+if [[ $state == OPEN ]]; then
+  # The PR of an earlier run: it describes that run's change (another pin).
+  gh pr edit "$branch" --title "$title" --body "$body" >/dev/null
+elif $draft; then
+  gh pr create --draft --title "$title" --body "$body" --head "$branch" --base "$base"
+else
+  gh pr create --title "$title" --body "$body" --head "$branch" --base "$base"
 fi
 if ! $draft; then
   gh pr merge "$branch" --auto --squash \
