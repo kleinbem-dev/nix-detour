@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.6.0 (2026-12-15)
+
+- NixOS module `nixosModules.web` (`services.nix-detour-web`): the dashboard
+  as a user service of one user, with its listen address, allowed hosts and
+  the two files it edits.
+- `lib.watch.hosts nixosConfigurations` gives both `nixDetourWatch` and
+  `nixDetourTargets` for a flake's hosts, grouped by system. Hosts that
+  build a package differently are watched together under its name.
+- hold-release action: the new `release` output lists the holds that can go.
+  A second run in the same job with `check: false` and that list as `release`
+  opens their PRs without building again. For tokens that expire during the
+  builds: on 2026-12-07 and
+  2026-12-14 kleinbem/nix-detour-fleet's release checks ran 108 and 70
+  minutes, its App token was gone after 60, and two ready fixes got no PR.
+- Update action: `comment: true` keeps the report as one comment on the PR,
+  updated on each run, replaced by a note when a run fails, and with
+  `skip-unmoved` removed once the PR no longer moves the input. The
+  new `clean` output is `"true"` when nothing fails, so a workflow fails on
+  one condition instead of five outputs.
+- Dashboard behind a reverse proxy: `web --bind ADDRESS` sets the listen
+  address and each `--allowed-host NAME` adds a name the proxy serves it as.
+  It also answers on the IPv6 loopback (`[::1]`).
+- The actions open their PRs against the repository's default branch, not
+  always `main`. A PR an earlier run opened (a pin PR that gets a newer
+  commit) takes the new title and body. Their texts name the channel that was
+  checked and the entry's `upstream` repository, and leave out a missing link.
+  Entry names a branch can't have (`..`, a trailing `.` or `.lock`) no longer
+  break the branch.
+- `untilVersion` keeps the hold when the package it waits for has no version;
+  before, such a hold was released at once.
+- `tests` takes NixOS tests inside a set, such as `postgresql.wal2json`.
+- PR entries: a set and a package inside it can come from the same entry, and
+  a module's `config.meta.doc` is dropped like its `meta.doc`.
+- `pr add`, `pr pin` and `pr remove` keep the PRs file readable for others;
+  they left it with mode 0600.
+- The package brings its own awk, grep and sed, for services with a bare PATH.
+- `release-check.sh` no longer needs bash 4 (`mapfile`), for macOS runners.
+
 ## 0.5.0 (2026-11-18)
 
 - `hold add --from generation[:N] [--host HOST]` holds what a system

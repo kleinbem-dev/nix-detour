@@ -8,7 +8,10 @@
   bash,
   coreutils,
   curl,
+  gawk,
   git,
+  gnugrep,
+  gnused,
   jq,
   python3,
   versionCheckHook,
@@ -18,7 +21,7 @@
 
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "nix-detour";
-  version = "0.5.0";
+  version = "0.6.0";
 
   src = lib.fileset.toSource {
     root = ./.;
@@ -35,7 +38,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     inherit (finalAttrs) pname version src;
     sourceRoot = "${finalAttrs.src.name}/web";
     fetcherVersion = 2;
-    hash = "sha256-66RdwIFtn+014quEr3QKol0i4i0CsgJxrmckUdxcu5s=";
+    hash = "sha256-h4AR1ZMmwHTr7heVUitKWsEXHUe5NZhn/4LWoL+L398=";
   };
 
   npmRoot = "web";
@@ -131,7 +134,10 @@ stdenvNoCC.mkDerivation (finalAttrs: {
           bash
           coreutils
           curl
+          gawk
           git
+          gnugrep
+          gnused
           jq
           python3
         ]
