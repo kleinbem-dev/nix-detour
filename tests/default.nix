@@ -8,6 +8,7 @@
   mkHolds,
   mkPrs,
   watch,
+  nixosModule,
   nix-detour,
 }:
 let
@@ -344,6 +345,15 @@ let
       expr = (versionUnmet.releaseChecks pkgs).hello ? outPath;
       expected = false;
     };
+    # A package without a version can't show that it reached untilVersion.
+    testUntilVersionNeedsVersion = {
+      expr =
+        (versionMet.releaseChecks (
+          pkgs.extend (_: prev: { hello = removeAttrs prev.hello [ "version" ]; })
+        )).hello
+          ? outPath;
+      expected = false;
+    };
 
     testPrPackageInOverlay = {
       expr = withPrs.fake-a.text;
@@ -401,6 +411,39 @@ let
           )."gnomeExtensions.fake-ext".drvPath
         ).success;
       expected = false;
+    };
+    # A set of the PR and a package inside it, replaced on its own.
+    testPrNestedInsideItsSet = {
+      expr =
+        let
+          both = import nixpkgs {
+            inherit system;
+            overlays = [
+              (mkPrs {
+                fetch = _: ./fake-pr;
+                prs.both = {
+                  pr = 7;
+                  attrs = [
+                    "fake-plugins"
+                    "fake-plugins.one"
+                  ];
+                  paths = {
+                    fake-plugins = "pkgs/development/fake-plugins/default.nix";
+                    "fake-plugins.one" = "pkgs/development/custom-pkg/default.nix";
+                  };
+                };
+              }).overlay
+            ];
+          };
+        in
+        [
+          both.fake-plugins.one.version
+          (both.fake-plugins ? overrideScope)
+        ];
+      expected = [
+        "2.0"
+        true
+      ];
     };
     testPrScopeInOverlay = {
       expr = withPrs.fake-plugins.one.version;
@@ -541,6 +584,19 @@ let
         maintainers = [ ];
       };
     };
+    testPrConfigMetaWithoutDoc = {
+      expr =
+        (mkPrs {
+          fetch = _: ./fake-pr;
+          prs.m = {
+            attrs = [ ];
+            modules.fake-config = "nixos/fake-config.nix";
+          };
+        }).nixosModules.fake-config.config.meta;
+      expected = {
+        maintainers = [ ];
+      };
+    };
     testPrDuplicateModuleRefused = {
       expr =
         (builtins.tryEval
@@ -566,6 +622,20 @@ let
         "figlet"
         "hello"
       ];
+    };
+    # An override of hello alone is not the attribute's package: not watched.
+    testWatchOverrideAlone = {
+      expr = watch.packages {
+        pkgs = brokenPkgs;
+        packages = [
+          (brokenPkgs.hello.overrideAttrs {
+            pname = "hello";
+            version = "0-other";
+            __intentionallyOverridingVersion = true;
+          })
+        ];
+      };
+      expected = { };
     };
     testWatchBrokenStaysBroken = {
       expr = (builtins.tryEval watched.figlet.drvPath).success;
@@ -598,6 +668,126 @@ let
       expected = [
         "hello"
       ];
+    };
+    # Both outputs for a flake's hosts, by system; a shared package once.
+    testWatchHosts = {
+      expr =
+        let
+          host = packages: {
+            pkgs = brokenPkgs;
+            config = {
+              environment.systemPackages = packages;
+              system.build.toplevel = brokenPkgs.hello;
+            };
+          };
+          outputs = watch.hosts {
+            a = host [ brokenPkgs.hello ];
+            b = host [
+              brokenPkgs.hello
+              brokenPkgs.figlet
+            ];
+          };
+        in
+        {
+          watch = lib.mapAttrs (_: builtins.attrNames) outputs.nixDetourWatch;
+          targets = lib.mapAttrs (_: builtins.attrNames) outputs.nixDetourTargets;
+          target = outputs.nixDetourTargets.${system}.a.target.outPath == brokenPkgs.hello.outPath;
+          shared = outputs.nixDetourWatch.${system}.hello.drvPath == brokenPkgs.hello.drvPath;
+          broken = (builtins.tryEval outputs.nixDetourWatch.${system}.figlet.drvPath).success;
+        };
+      expected = {
+        watch.${system} = [
+          "figlet"
+          "hello"
+        ];
+        targets.${system} = [
+          "a"
+          "b"
+        ];
+        target = true;
+        shared = true;
+        broken = false;
+      };
+    };
+    # Two hosts that build hello differently: one watched derivation that
+    # needs both, so neither host's build goes unchecked.
+    testWatchHostsVariants = {
+      expr =
+        let
+          otherPkgs = brokenPkgs.extend (
+            _: prev: { hello = prev.hello.overrideAttrs { DETOUR_VARIANT = "1"; }; }
+          );
+          host = pkgs: {
+            inherit pkgs;
+            config = {
+              environment.systemPackages = [ pkgs.hello ];
+              system.build.toplevel = pkgs.hello;
+            };
+          };
+          watched =
+            (watch.hosts {
+              a = host brokenPkgs;
+              b = host otherPkgs;
+            }).nixDetourWatch.${system}.hello;
+          inputs = builtins.attrNames (builtins.getContext watched.buildCommand);
+        in
+        {
+          inherit (watched) name;
+          needsBoth = lib.all (p: lib.elem p.drvPath inputs) [
+            brokenPkgs.hello
+            otherPkgs.hello
+          ];
+        };
+      expected = {
+        name = "hello-variants";
+        needsBoth = true;
+      };
+    };
+    # The NixOS module: a user service of that user, with the server's flags.
+    testNixosModule = {
+      expr =
+        let
+          unit =
+            (import "${nixpkgs}/nixos/lib/eval-config.nix" {
+              inherit system;
+              modules = [
+                nixosModule
+                {
+                  services.nix-detour-web = {
+                    enable = true;
+                    user = "me";
+                    port = 8385;
+                    listenAddress = "0.0.0.0";
+                    allowedHosts = [ "detour.example.org" ];
+                    holdsFile = "/src/100% mine/held-packages.json";
+                    prsFile = "/src/nixpkgs-prs.json";
+                  };
+                }
+              ];
+            }).config.systemd.user.services.nix-detour-web;
+        in
+        {
+          inherit (unit.unitConfig) ConditionUser;
+          command = unit.serviceConfig.ExecStart;
+        };
+      expected = {
+        ConditionUser = "me";
+        # Each argument quoted for systemd, its % doubled.
+        command = lib.concatMapStringsSep " " builtins.toJSON [
+          (lib.getExe nix-detour)
+          "web"
+          "--port"
+          "8385"
+          "--bind"
+          "0.0.0.0"
+          "--holds"
+          "/src/100%% mine/held-packages.json"
+          "--prs"
+          "/src/nixpkgs-prs.json"
+          "--allowed-host"
+          "detour.example.org"
+        ];
+      };
     };
     testWatchTarget = {
       expr =
@@ -738,7 +928,10 @@ let
               };
               jq = {
                 from = "stable";
-                tests = [ "custom1" ];
+                tests = [
+                  "custom1"
+                  "nested.inner"
+                ];
               };
             };
           };
@@ -749,6 +942,7 @@ let
               unrar = "t-unrar";
               custom1 = "t-c1";
               custom2 = "t-c2";
+              nested.inner = "t-nested";
             };
           };
         in
@@ -757,6 +951,7 @@ let
         hello = "t-hello";
         custom1 = "t-c1";
         custom2 = "t-c2";
+        "nested.inner" = "t-nested";
       };
     };
     testExplicitConfigOverridesConsumer = {
@@ -896,16 +1091,18 @@ in
         echo '{"subpkg": {"from": "stable", "since": "2026-11-01"}}' > sub/held-packages.json
         nix-detour list sub > sub_list.txt
         grep -q '^subpkg ' sub_list.txt
-        ! grep -q '^baz ' sub_list.txt
+        if grep -q '^baz ' sub_list.txt; then echo "baz is not in sub" >&2; exit 1; fi
         nix-detour list sub/held-packages.json > sub_file_list.txt
         grep -q '^subpkg ' sub_file_list.txt
-        ! grep -q '^baz ' sub_file_list.txt
+        if grep -q '^baz ' sub_file_list.txt; then echo "baz is not in sub/held-packages.json" >&2; exit 1; fi
         if nix-detour list nonexistent 2>/dev/null; then echo "list with nonexistent path should fail" >&2; exit 1; fi
         if nix-detour list --file held-packages.json sub 2>/dev/null; then echo "list with both --file and positional path should fail" >&2; exit 1; fi
         cp held-packages.json before_release.json
         cp sub/held-packages.json sub_before_release.json
         if nix-detour release baz nonexistent 2>/dev/null; then echo "release with nonexistent path should fail" >&2; exit 1; fi
-        if nix-detour release subpkg --file held-packages.json sub 2>/dev/null; then echo "release with both --file and positional path should fail" >&2; exit 1; fi
+        # baz is in --file's list, so only the conflict keeps it.
+        if nix-detour release baz --file held-packages.json sub 2>err.txt; then echo "release with both --file and positional path should fail" >&2; exit 1; fi
+        grep -q 'cannot combine --file with a positional target' err.txt
         cmp held-packages.json before_release.json
         cmp sub/held-packages.json sub_before_release.json
 
@@ -945,8 +1142,11 @@ in
 
         mkdir -p nogit && (
           cd nogit
+          # Not the test's own repository above it.
+          export GIT_CEILING_DIRECTORIES="$(dirname "$PWD")"
           echo '{}' > flake.lock
-          if nix-detour hold add p --reason r 2>/dev/null; then echo "previous outside git repo should fail" >&2; exit 1; fi
+          if nix-detour hold add p --reason r 2>err.txt; then echo "previous outside git repo should fail" >&2; exit 1; fi
+          grep -q "reads flake.lock's git history" err.txt
         )
 
         # --from previous reads the default branch: not a lock committed only
@@ -1126,6 +1326,8 @@ in
       }
       ''
                 set -euo pipefail
+                # What the gh stub doesn't answer falls back to curl: never the real GitHub.
+                export https_proxy=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1
                 nix-detour pr --help | grep -q 'nix-detour pr'
                 if nix-detour pr bogus 2>/dev/null; then echo "unknown pr subcommand should fail" >&2; exit 1; fi
 
@@ -1134,6 +1336,8 @@ in
                 test "$(jq -c .mesh nixpkgs-prs.json)" = '{"pr":571722,"owner":"someone","repo":"nixpkgs","rev":"","narHash":"","attrs":["mesh-llm","skippy"],"scope":["skippy-runtime"],"modules":{"mesh-llm":"nixos/modules/services/misc/mesh-llm.nix"}}'
                 nix-detour pr add berd --pr 2 --repo someone/nixpkgs --attrs berd
                 test "$(jq -r 'keys | join(",")' nixpkgs-prs.json)" = berd,mesh
+                # Locked writes keep a plain write's mode.
+                test "$(stat -c %a nixpkgs-prs.json)" = "$(printf '%o' $((0666 & ~$(umask))))"
                 test "$(jq -c .berd nixpkgs-prs.json)" = '{"pr":2,"owner":"someone","repo":"nixpkgs","rev":"","narHash":"","attrs":["berd"]}'
                 nix-detour pr list | grep -q '^mesh  *#571722  *not pinned  *mesh-llm,skippy$'
                 nix-detour pr add custom --pr 3 --repo someone/nixpkgs --attrs custom-pkg \
@@ -1211,6 +1415,7 @@ in
         elif [ "$1" = "eval" ] && [ "$2" = "--raw" ]; then
           printf 'x86_64-linux'
         elif [ "$1" = "eval" ] && [ "$2" = "--json" ]; then
+          [ "$3" = 'github:owner/repo#nixpkgsPrs.x86_64-linux."remote-only".packages' ] || exit 1
           echo '{"remote-pkg":"/nix/store/rrrr-remote-pkg.drv"}'
         fi
         EOF
@@ -1258,8 +1463,10 @@ in
                 # Pin update check
                 PATH=".:$PATH" nix-detour pr pin otherpkg > pin_one.txt
                 grep -q "is already up to date" pin_one.txt
-                PATH=".:$PATH" nix-detour pr pin --all > pin_all.txt
-                grep -q "is already up to date" pin_all.txt
+                # Both pinned entries; the unpinned mesh has no head commit in the stub.
+                PATH=".:$PATH" nix-detour pr pin --all > pin_all.txt 2> pin_all.err
+                test "$(grep -c "is already up to date" pin_all.txt)" = 2
+                grep -q '^mesh (#571722): could not fetch' pin_all.err
 
                 nix-detour pr remove autopkg
                 nix-detour pr remove otherpkg
@@ -1564,21 +1771,32 @@ in
             bash "$scripts/hold.sh" round0.txt
           grep -qx 'held=pkgA' gh_out
           grep -qx 'failed=pkgB' gh_out
+          grep -qx 'clean=false' gh_out
           test "$(cat held-packages.json)" = '{}'
+          # Nothing broken: clean.
+          : > nothing.txt
+          : > gh_out
+          PATH="$TMPDIR/mockbin:$PATH" \
+            FLAKE=. HOLDS=held-packages.json INPUT=nixpkgs BASE=main MODE=report BRANCH=main BUILD=false \
+            RUNNER_TEMP=$PWD/rtemp GITHUB_OUTPUT=$PWD/gh_out GITHUB_STEP_SUMMARY=$PWD/gh_summary \
+            bash "$scripts/hold.sh" nothing.txt
+          grep -qx 'clean=true' gh_out
 
           # Commit mode rejects mismatched EXPECTED_HEAD and pull_request events without EXPECTED_HEAD
           if PATH="$TMPDIR/mockbin:$PATH" FLAKE=. HOLDS=held-packages.json INPUT=nixpkgs BASE=main MODE=commit BRANCH=main BUILD=false \
             EXPECTED_HEAD=deadbeef RUNNER_TEMP=$PWD/rtemp GITHUB_OUTPUT=$PWD/gh_out GITHUB_STEP_SUMMARY=$PWD/gh_summary \
-            bash "$scripts/hold.sh" round0.txt 2>/dev/null; then
+            bash "$scripts/hold.sh" round0.txt 2>guard.err; then
             echo "hold.sh commit mode with wrong EXPECTED_HEAD should fail" >&2
             exit 1
           fi
+          grep -q 'is not the PR head (deadbeef)' guard.err
           if PATH="$TMPDIR/mockbin:$PATH" FLAKE=. HOLDS=held-packages.json INPUT=nixpkgs BASE=main MODE=commit BRANCH=main BUILD=false \
             GITHUB_EVENT_NAME=pull_request RUNNER_TEMP=$PWD/rtemp GITHUB_OUTPUT=$PWD/gh_out GITHUB_STEP_SUMMARY=$PWD/gh_summary \
-            bash "$scripts/hold.sh" round0.txt 2>/dev/null; then
+            bash "$scripts/hold.sh" round0.txt 2>guard.err; then
             echo "hold.sh commit mode on pull_request without EXPECTED_HEAD should fail" >&2
             exit 1
           fi
+          grep -q "commits only to the PR's own branch" guard.err
 
           # Recheck after removing a tentative hold: pkgA only passes while pkgB is held
           cat << 'EOF' > "$TMPDIR/mockbin/nix"
@@ -1627,23 +1845,81 @@ in
           grep -qx 'held=' gh_out
           grep -qx 'failed=pkgB pkgA' gh_out
 
-          # open-signed-pr.sh fails when main moved since EXPECTED_BASE
+          # open-signed-pr.sh stops when the default branch moved since
+          # EXPECTED_BASE, before it writes anything: only the two reads.
           cat << 'EOF' > "$TMPDIR/mockbin/gh"
         #!${pkgs.runtimeShell}
-        if [ "$1" = "api" ] && [ "$2" = "repos/o/r/git/ref/heads/main" ]; then
-          echo "newersha"
-          exit 0
-        fi
-        exit 1
+        echo "$*" >> "$TMPDIR/gh_calls"
+        case "$1 $2" in
+          "api repos/o/r") echo trunk ;;
+          "api repos/o/r/git/ref/heads/trunk") echo newersha ;;
+          # The PR branch doesn't exist yet.
+          "api repos/o/r/git/ref/heads/"*) exit 1 ;;
+          "api graphql") cat > "$TMPDIR/graphql.json" ;;
+          "pr list") echo OPEN ;;
+        esac
         EOF
           chmod +x "$TMPDIR/mockbin/gh"
           echo '{}' > holds.json
+          : > "$TMPDIR/gh_calls"
           if PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r EXPECTED_BASE=oldersha \
-            bash "$scripts/open-signed-pr.sh" b t body holds.json 2>/dev/null; then
-            echo "open-signed-pr.sh should fail when main moved since EXPECTED_BASE" >&2
+            bash "$scripts/open-signed-pr.sh" b t body holds.json 2>moved.err; then
+            echo "open-signed-pr.sh should fail when the base moved since EXPECTED_BASE" >&2
             exit 1
           fi
+          grep -q 'trunk moved from oldersha to newersha' moved.err
+          test "$(wc -l < "$TMPDIR/gh_calls")" = 2
+
+          # A name a ref can't have gets its own valid branch, on the default
+          # branch; the PR an earlier run opened is retargeted and retitled.
+          : > "$TMPDIR/gh_calls"
+          PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r \
+            bash "$scripts/open-signed-pr.sh" pin/foo. "new title" "new body" holds.json
+          grep -qx 'api repos/o/r/git/refs -f ref=refs/heads/pin/foo= -f sha=newersha' "$TMPDIR/gh_calls"
+          test "$(jq -r '.variables.input | .branch.branchName + " " + .expectedHeadOid' "$TMPDIR/graphql.json")" = "pin/foo= newersha"
+          grep -qx 'pr edit pin/foo= --base trunk --title new title --body new body' "$TMPDIR/gh_calls"
+          grep -qx 'pr merge pin/foo= --auto --squash' "$TMPDIR/gh_calls"
         )
+
+        # comment.sh: one comment per PR and check, written, updated, and
+        # removed once the PR no longer moves the input.
+        cat << 'EOF' > mockbin/gh
+        #!${pkgs.runtimeShell}
+        echo "$*" >> "$TMPDIR/gh_calls"
+        case "$*" in
+          "api repos/o/r/issues/7/comments --paginate"*) cat "$TMPDIR/comment_ids" ;;
+        esac
+        EOF
+        chmod +x mockbin/gh
+        printf 'Nothing fails.\n' > report.md
+        comment() {
+          : > gh_calls
+          PATH="$PWD/mockbin:$PATH" GITHUB_REPOSITORY=o/r PR=7 KEY="./. nixpkgs" RUN_URL=https://example.org/run \
+            bash "$scripts/comment.sh" report.md
+        }
+        : > comment_ids
+        MOVED=true OUTCOME=success comment
+        # Only a bot's comment with this check's marker is looked for.
+        grep -qF '.user.type == "Bot" and (.body | startswith("<!-- nix-detour update: ./. nixpkgs -->"))' gh_calls
+        grep -q '^api repos/o/r/issues/7/comments -f body=<!-- nix-detour update: ./. nixpkgs -->' gh_calls
+        grep -qx 'Nothing fails.' gh_calls
+        grep -qx 'Run: https://example.org/run' gh_calls
+        # A failed check replaces the report instead of leaving an older one.
+        MOVED=true OUTCOME=failure comment
+        grep -qx 'The check did not finish, so there is no report for this commit.' gh_calls
+        if grep -qx 'Nothing fails.' gh_calls; then echo "a failed check kept the old report" >&2; exit 1; fi
+        # Two runs at once left two: the first is kept, the other removed.
+        printf '41\n42\n' > comment_ids
+        MOVED=true OUTCOME=success comment
+        grep -q '^api -X PATCH repos/o/r/issues/comments/41 -f body=' gh_calls
+        grep -qx 'api -X DELETE repos/o/r/issues/comments/42' gh_calls
+        if grep -qx 'api -X DELETE repos/o/r/issues/comments/41' gh_calls; then echo "the kept comment was removed" >&2; exit 1; fi
+        MOVED=false comment
+        grep -qx 'api -X DELETE repos/o/r/issues/comments/41' gh_calls
+        grep -qx 'api -X DELETE repos/o/r/issues/comments/42' gh_calls
+        : > comment_ids
+        MOVED=false comment
+        test "$(wc -l < gh_calls)" = 1
 
         touch $out
       '';
@@ -1662,10 +1938,17 @@ in
       ''
         set -euo pipefail
         port=18765 url=http://127.0.0.1:18765
+        # A server that hangs fails the test instead of the build's timeout.
+        curl() { command curl --max-time 60 "$@"; }
+        ready() {
+          for _ in $(seq 100); do curl -sf --max-time 2 -o /dev/null "$1/api/data" && return 0; sleep 0.1; done
+          echo "the server at $1 did not come up" >&2
+          return 1
+        }
         python3 ${../web/server.py} --port $port --static-dir . --holds "$PWD/held-packages.json" \
           --prs "$PWD/nixpkgs-prs.json" --cli ${lib.getExe nix-detour} 2>server.log &
         trap 'kill $!' EXIT
-        for _ in $(seq 100); do curl -sf -o /dev/null $url/api/data && break; sleep 0.1; done
+        ready $url
         # HTTP status of a POST to $1, the rest are curl's arguments; the body goes to resp.json.
         post() {
           local path="$1"
@@ -1710,6 +1993,8 @@ in
         test "$(post /api/release "''${json[@]}" -H 'Host: evil.example' -d '{"name":"foo"}')" = 403
         test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' $url/api/data)" = 403
         test "$(jq -r 'has("foo")' held-packages.json)" = true
+        # The IPv6 loopback, as a browser sends it for --bind ::1.
+        test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: [::1]:$port" $url/api/data)" = 200
 
         # Releasing missing entry fails with 400; releasing foo succeeds; corrupt JSON surfaces in /api/data.errors
         test "$(post /api/release "''${json[@]}" -d '{"name":"missing","kind":"hold"}')" = 400
@@ -1717,6 +2002,21 @@ in
         test "$(jq -r 'has("foo")' held-packages.json)" = false
         echo '{corrupt' > held-packages.json
         curl -sf $url/api/data | jq -e '.errors.holds != null' >/dev/null
+
+        # Behind a reverse proxy: the proxied name is accepted, over http or https.
+        echo '{}' > held-packages.json
+        python3 ${../web/server.py} --port 18766 --bind 127.0.0.1 --allowed-host detour.example \
+          --static-dir . --holds "$PWD/held-packages.json" --prs "$PWD/nixpkgs-prs.json" \
+          --cli ${lib.getExe nix-detour} 2>proxied.log &
+        trap 'kill $(jobs -p)' EXIT
+        url=http://127.0.0.1:18766
+        ready $url
+        test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: detour.example' $url/api/data)" = 200
+        test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: Detour.Example' $url/api/data)" = 200
+        test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' $url/api/data)" = 403
+        test "$(post /api/detour "''${json[@]}" -H 'Host: detour.example' -H 'Origin: https://detour.example' -d "$hold")" = 200
+        test "$(post /api/release "''${json[@]}" -H 'Host: detour.example' -H 'Origin: https://evil.example' -d '{"name":"foo","kind":"hold"}')" = 403
+        test "$(jq -r 'has("foo")' held-packages.json)" = true
         touch $out
       '';
 
@@ -1733,8 +2033,12 @@ in
           fixes.overlay
         ];
       };
+      names = map baseNameOf nulled.hello.patches;
     in
-    pkgs.writeText "fix-null-patches" (builtins.toJSON (map baseNameOf nulled.hello.patches));
+    assert lib.assertMsg (
+      names == [ "hello.patch" ]
+    ) "the fix's patch did not survive patches = null: ${builtins.toJSON names}";
+    pkgs.writeText "fix-null-patches" (builtins.toJSON names);
 
   mk-holds =
     if failed == [ ] then
