@@ -3,6 +3,7 @@
 #
 # Builds FLAKE's releaseChecks.<system>.* with its nixpkgs set to CHANNEL. Prints
 # "release <name>" for each that builds, else "held <name> [<days since>]".
+# Bash 3.2 (macOS runners): no mapfile, no expansion of an empty array.
 set -euo pipefail
 
 flake="$1" channel="$2"
@@ -17,16 +18,18 @@ if [[ -z $holds || $holds == null ]]; then
     echo "cannot evaluate $flake#releaseChecks.$system" >&2
     exit 1
   }
-  mapfile -t names < <(jq -r '.[]' <<<"$names_json")
   holds='{}'
-  for name in "${names[@]}"; do
+  while IFS= read -r name; do
     since=$(nix eval --json "$flake#releaseChecks.$system.\"$name\".nixHolds.since" \
       --override-input nixpkgs "$channel" 2>/dev/null || echo "null")
     holds=$(jq --arg n "$name" --argjson s "$since" '.[$n] = {since: $s}' <<<"$holds")
-  done
-else
-  mapfile -t names < <(jq -r 'keys[]' <<<"$holds")
+  done < <(jq -r '.[]' <<<"$names_json")
 fi
+names=()
+while IFS= read -r name; do
+  names+=("$name")
+done < <(jq -r 'keys[]' <<<"$holds")
+((${#names[@]})) || exit 0
 for name in "${names[@]}"; do
   since=$(jq -r --arg n "$name" '.[$n].since // empty' <<<"$holds")
   days=""

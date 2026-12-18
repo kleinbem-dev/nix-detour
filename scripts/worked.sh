@@ -26,11 +26,12 @@ die() {
   exit 1
 }
 
+# ${a[@]+...}: bash before 4.4 calls an empty array unbound under set -u.
 read -ra nix_args <<<"${NIX_DETOUR_ARGS:-}"
 verify_nix="@verify_nix@"
 [[ $verify_nix == @*@ ]] && verify_nix="$(dirname "${BASH_SOURCE[0]}")/verify.nix"
 systems() {
-  nix eval "${nix_args[@]}" "${@:2}" --json "$1#releaseChecks" --apply builtins.attrNames 2>/dev/null | jq -r '.[]'
+  nix eval ${nix_args[@]+"${nix_args[@]}"} "${@:2}" --json "$1#releaseChecks" --apply builtins.attrNames 2>/dev/null | jq -r '.[]'
 }
 
 case "${1:-}" in
@@ -47,7 +48,7 @@ case "${1:-}" in
     while read -r system; do
       [[ -n $system ]] || continue
       # shellcheck disable=SC2016  # Nix expression
-      if ! got=$(nix eval "${nix_args[@]}" "$@" --json "$flake#releaseChecks.$system" --apply "checks:
+      if ! got=$(nix eval ${nix_args[@]+"${nix_args[@]}"} "$@" --json "$flake#releaseChecks.$system" --apply "checks:
         let p = (checks.\"$name\" or { }).$attr or null; in
         if p == null then null else { out = p.outPath; version = p.version or null; }" 2>/dev/null); then
         result=$(jq --arg s "$system" '.failed += [$s]' <<<"$result")
@@ -72,7 +73,7 @@ case "${1:-}" in
       [[ -n $system ]] || continue
       found=true
       checked+=("$system")
-      if ! got=$(nix eval "${nix_args[@]}" --json "$flake#releaseChecks.$system" \
+      if ! got=$(nix eval ${nix_args[@]+"${nix_args[@]}"} --json "$flake#releaseChecks.$system" \
         --apply "($verify_expr) \"$system\"" 2>"$err"); then
         echo "unchecked $system $(tail -1 "$err")"
         incomplete=true
