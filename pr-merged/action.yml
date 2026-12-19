@@ -46,10 +46,11 @@ runs:
             continue
           fi
           pr=$(jq -r --arg n "$name" '.[$n].pr' "$PRS")
+          upstream=$(jq -r --arg n "$name" '.[$n].upstream // "NixOS/nixpkgs"' "$PRS")
           modules=$(jq -r --arg n "$name" '.[$n].modules // {} | keys | join(", ")' "$PRS")
           jq --indent 2 --arg n "$name" 'del(.[$n])' "$PRS" > "$PRS.new"
           mv "$PRS.new" "$PRS"
-          body="nixpkgs has \`$name\`'s packages in the same or a newer version (NixOS/nixpkgs#$pr), so this uses nixpkgs' packages instead."
+          body="nixpkgs has \`$name\`'s packages in the same or a newer version ($upstream#$pr), so this uses nixpkgs' packages instead."
           if [ -n "$modules" ]; then
             EXPECTED_BASE=$(git rev-parse HEAD) \
               "$GITHUB_ACTION_PATH/../scripts/open-signed-pr.sh" "nixpkgs-merged/$name" "chore($name): use nixpkgs' packages" \
