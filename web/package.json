@@ -1,0 +1,27 @@
+{
+  "name": "nix-detour-web",
+  "private": true,
+  "version": "0.6.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "prepare": "svelte-kit sync",
+    "check": "web-config check && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && node test/utils.test.ts"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tailwindcss/vite": "^4.3.5",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "tailwindcss": "^4.3.5",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "^8.4.2"
+  },
+  "dependencies": {
+    "@kleinbem/web-config": "github:kleinbem/web-config#v0.2.1"
+  }
+}
