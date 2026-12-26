@@ -104,6 +104,23 @@ let
     );
 
   held = name: fixed holds.${name} (base name holds.${name});
+
+  # Update a nested attribute, using `overrideScope` on scopes so the scope's
+  # fixed point (`callPackage`, later `overrideScope` calls such as prs.nix)
+  # preserves held packages.
+  setAt =
+    set: parts: value:
+    let
+      head = lib.head parts;
+      tail = lib.tail parts;
+      isScope = lib.isAttrs set && lib.isFunction (set.overrideScope or null);
+    in
+    if tail == [ ] then
+      if isScope then set.overrideScope (_: _: { ${head} = value; }) else set // { ${head} = value; }
+    else if isScope then
+      set.overrideScope (_: prevSet: { ${head} = setAt (prevSet.${head} or { }) tail value; })
+    else
+      set // { ${head} = setAt (set.${head} or { }) tail value; };
 in
 # Names come from the top level only (`prev ? top`): looking inside a set to
 # decide the overlay's names would recurse. A package inside a set replaces
@@ -118,12 +135,10 @@ lib.mapAttrs
       lib.foldl'
         (
           set: name:
-          lib.updateManyAttrsByPath [
-            {
-              path = lib.tail (path name);
-              update = _: held name;
-            }
-          ] set
+          let
+            tail = lib.tail (path name);
+          in
+          if tail == [ ] then held name else setAt set tail (held name)
         )
         prev.${top}
         (

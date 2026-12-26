@@ -32,7 +32,9 @@ let
   pick = set: names: lib.genAttrs names (name: lib.getAttrFromPath (lib.splitString "." name) set);
 
   # Flat packages as overlay attributes: a package inside a set replaces only
-  # its own attribute, the rest of `prev`'s set stays.
+  # its own attribute, the rest of `prev`'s set stays. Scopes are updated
+  # through `overrideScope` so their fixed point (`callPackage`, later
+  # `overrideScope` calls) sees the replacement too.
   # One by one, in attrNames' order (a set before the packages inside it), so
   # a package inside a set of the same entry lands on that set. prev's set is
   # only read when the entry has none of its own: a removed package's alias throws.
@@ -41,21 +43,28 @@ let
     let
       path = lib.splitString ".";
       byTop = lib.groupBy (name: lib.head (path name)) (lib.attrNames flat);
+      setAt =
+        set: parts: value:
+        let
+          head = lib.head parts;
+          tail = lib.tail parts;
+          isScope = lib.isAttrs set && lib.isFunction (set.overrideScope or null);
+        in
+        if tail == [ ] then
+          if isScope then set.overrideScope (_: _: { ${head} = value; }) else set // { ${head} = value; }
+        else if isScope then
+          set.overrideScope (_: prevSet: { ${head} = setAt (prevSet.${head} or { }) tail value; })
+        else
+          set // { ${head} = setAt (set.${head} or { }) tail value; };
     in
     lib.mapAttrs (
       top: names:
       if names == [ top ] then
         flat.${top}
       else
-        lib.foldl' (
-          set: name:
-          lib.updateManyAttrsByPath [
-            {
-              path = lib.tail (path name);
-              update = _: flat.${name};
-            }
-          ] set
-        ) (if lib.elem top names then flat.${top} else prev.${top}) (lib.filter (name: name != top) names)
+        lib.foldl' (set: name: setAt set (lib.tail (path name)) flat.${name}) (
+          if lib.elem top names then flat.${top} else prev.${top}
+        ) (lib.filter (name: name != top) names)
     ) byTop;
 
   pythonPath =

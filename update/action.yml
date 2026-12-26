@@ -86,7 +86,7 @@ outputs:
     value: ${{ steps.moved.outputs.moved }}
   clean:
     description: '"true" when nothing fails (the report says so) or the lock did not move `input`; "false" when anything is held, fails or could not be checked'
-    value: ${{ steps.moved.outputs.moved != 'true' && 'true' || steps.hold.outputs.clean }}
+    value: ${{ ((steps.moved.outcome == 'success' && steps.moved.outputs.moved == 'false') || (steps.hold.outcome == 'success' && steps.hold.outputs.clean == 'true')) && 'true' || 'false' }}
   report:
     description: A Markdown report of all of these
     value: ${{ steps.hold.outputs.report }}
@@ -103,6 +103,14 @@ runs:
         INPUT: ${{ inputs.input }}
         BASE: ${{ inputs.base }}
       run: '"$GITHUB_ACTION_PATH/../scripts/moved.sh"'
+
+    - name: Clear previous holds override
+      shell: bash
+      run: |
+        {
+          echo "NIX_DETOUR_HOLDS_CLONE="
+          echo "NIX_DETOUR_OVERRIDE="
+        } >> "$GITHUB_ENV"
 
     - name: Clone the holds repository
       if: steps.moved.outputs.moved == 'true' && inputs.holds-repo != ''

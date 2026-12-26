@@ -439,11 +439,83 @@ let
         [
           both.fake-plugins.one.version
           (both.fake-plugins ? overrideScope)
+          (both.fake-plugins.callPackage ({ one }: one.version) { })
+          (both.fake-plugins.overrideScope (_: _: { })).one.version
         ];
       expected = [
         "2.0"
         true
+        "2.0"
+        "2.0"
       ];
+    };
+    # Holds applied before PRs inside the same scope survive the PR's overrideScope.
+    testPrScopePreservesSiblingHold = {
+      expr =
+        let
+          baseScope = final: _: {
+            fake-plugins = lib.makeScope final.newScope (self: {
+              one = self.callPackage (
+                { writeTextDir }: (writeTextDir "share/one" "one") // { version = "1.0"; }
+              ) { };
+              two = self.callPackage (
+                { writeTextDir }: (writeTextDir "share/two" "two") // { version = "1.0"; }
+              ) { };
+            });
+          };
+          both = import nixpkgs {
+            inherit system;
+            overlays = [
+              baseScope
+              (mkHolds {
+                inherit nixpkgs-stable;
+                holds."fake-plugins.one" = {
+                  from = "current";
+                  override = ./fix/figlet.nix;
+                };
+              }).overlay
+              (mkPrs {
+                fetch = _: ./fake-pr;
+                prs.two = {
+                  pr = 8;
+                  attrs = [ "fake-plugins.two" ];
+                  paths."fake-plugins.two" = "pkgs/development/custom-pkg/default.nix";
+                };
+              }).overlay
+            ];
+          };
+        in
+        [
+          (both.fake-plugins.one ? fixedWith)
+          (both.fake-plugins.callPackage ({ one }: one ? fixedWith) { })
+          both.fake-plugins.two.version
+          (both.fake-plugins.callPackage ({ two }: two.version) { })
+        ];
+      expected = [
+        true
+        true
+        "2.0"
+        "2.0"
+      ];
+    };
+    # Missing intermediate attributes are created as empty sets.
+    testPrMissingIntermediateAttr = {
+      expr =
+        (import nixpkgs {
+          inherit system;
+          overlays = [
+            (_: _: { emptySet = { }; })
+            (mkPrs {
+              fetch = _: ./fake-pr;
+              prs.deep = {
+                pr = 9;
+                attrs = [ "emptySet.bar.baz" ];
+                paths."emptySet.bar.baz" = "pkgs/development/custom-pkg/default.nix";
+              };
+            }).overlay
+          ];
+        }).emptySet.bar.baz.version;
+      expected = "2.0";
     };
     testPrScopeInOverlay = {
       expr = withPrs.fake-plugins.one.version;
@@ -1887,6 +1959,13 @@ in
         #!${pkgs.runtimeShell}
         echo "$*" >> "$TMPDIR/gh_calls"
         case "$*" in
+          "api user --jq"*)
+            if [ -n "''${MOCK_VIEWER:-}" ]; then
+              printf '%s\n' "$MOCK_VIEWER"
+            else
+              exit 1
+            fi
+            ;;
           "api repos/o/r/issues/7/comments --paginate"*) cat "$TMPDIR/comment_ids" ;;
         esac
         EOF
@@ -1899,11 +1978,14 @@ in
         }
         : > comment_ids
         MOVED=true OUTCOME=success comment
-        # Only a bot's comment with this check's marker is looked for.
+        # Only a bot's comment with this check's marker is looked for (installation token).
         grep -qF '.user.type == "Bot" and (.body | startswith("<!-- nix-detour update: ./. nixpkgs -->"))' gh_calls
         grep -q '^api repos/o/r/issues/7/comments -f body=<!-- nix-detour update: ./. nixpkgs -->' gh_calls
         grep -qx 'Nothing fails.' gh_calls
         grep -qx 'Run: https://example.org/run' gh_calls
+        # With a PAT, the authenticated user's own comments are matched too.
+        MOCK_VIEWER=pat-owner MOVED=true OUTCOME=success comment
+        grep -qF '(.user.type == "Bot" or .user.login == "pat-owner") and (.body | startswith("<!-- nix-detour update: ./. nixpkgs -->"))' gh_calls
         # A failed check replaces the report instead of leaving an older one.
         MOVED=true OUTCOME=failure comment
         grep -qx 'The check did not finish, so there is no report for this commit.' gh_calls
@@ -1919,7 +2001,7 @@ in
         grep -qx 'api -X DELETE repos/o/r/issues/comments/42' gh_calls
         : > comment_ids
         MOVED=false comment
-        test "$(wc -l < gh_calls)" = 1
+        test "$(wc -l < gh_calls)" = 2
 
         touch $out
       '';
@@ -1995,6 +2077,20 @@ in
         test "$(jq -r 'has("foo")' held-packages.json)" = true
         # The IPv6 loopback, as a browser sends it for --bind ::1.
         test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: [::1]:$port" $url/api/data)" = 200
+        # Startup URL formatting: IPv6 wildcard prints [::1], other IPv6 literals are bracketed.
+        PYTHONDONTWRITEBYTECODE=1 python3 -c "
+        import sys
+        sys.path.insert(0, '${../web}')
+        import server
+        assert server._display_host('::') == '[::1]'
+        assert server._display_host('0:0:0:0:0:0:0:0') == '[::1]'
+        assert server._display_host('::ffff:0.0.0.0') == '127.0.0.1'
+        assert server._display_host('0.0.0.0') == '127.0.0.1'
+        assert server._display_host(str()) == '127.0.0.1'
+        assert server._display_host('::1') == '[::1]'
+        assert server._display_host('2001:db8::1') == '[2001:db8::1]'
+        assert server._display_host('127.0.0.1') == '127.0.0.1'
+        "
 
         # Releasing missing entry fails with 400; releasing foo succeeds; corrupt JSON surfaces in /api/data.errors
         test "$(post /api/release "''${json[@]}" -d '{"name":"missing","kind":"hold"}')" = 400
