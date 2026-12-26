@@ -518,7 +518,7 @@ def _display_host(bind: str) -> str:
         if addr.ipv4_mapped is not None and addr.ipv4_mapped.is_unspecified:
             return "127.0.0.1"
         return "[::1]" if addr.is_unspecified else f"[{bind}]"
-    return bind
+    return "127.0.0.1" if addr.is_unspecified else bind
 
 
 if __name__ == "__main__":

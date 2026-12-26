@@ -2085,6 +2085,7 @@ in
         assert server._display_host('::') == '[::1]'
         assert server._display_host('0:0:0:0:0:0:0:0') == '[::1]'
         assert server._display_host('::ffff:0.0.0.0') == '127.0.0.1'
+        assert server._display_host('0.0.0.0') == '127.0.0.1'
         assert server._display_host('::1') == '[::1]'
         assert server._display_host('2001:db8::1') == '[2001:db8::1]'
         assert server._display_host('127.0.0.1') == '127.0.0.1'
