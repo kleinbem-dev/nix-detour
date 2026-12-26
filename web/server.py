@@ -515,6 +515,8 @@ def _display_host(bind: str) -> str:
     except ValueError:
         return f"[{bind}]" if ":" in bind else bind
     if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None and addr.ipv4_mapped.is_unspecified:
+            return "127.0.0.1"
         return "[::1]" if addr.is_unspecified else f"[{bind}]"
     return bind
 

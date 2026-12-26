@@ -449,6 +449,74 @@ let
         "2.0"
       ];
     };
+    # Holds applied before PRs inside the same scope survive the PR's overrideScope.
+    testPrScopePreservesSiblingHold = {
+      expr =
+        let
+          baseScope = final: _: {
+            fake-plugins = lib.makeScope final.newScope (self: {
+              one = self.callPackage (
+                { writeTextDir }: (writeTextDir "share/one" "one") // { version = "1.0"; }
+              ) { };
+              two = self.callPackage (
+                { writeTextDir }: (writeTextDir "share/two" "two") // { version = "1.0"; }
+              ) { };
+            });
+          };
+          both = import nixpkgs {
+            inherit system;
+            overlays = [
+              baseScope
+              (mkHolds {
+                inherit nixpkgs-stable;
+                holds."fake-plugins.one" = {
+                  from = "current";
+                  override = ./fix/figlet.nix;
+                };
+              }).overlay
+              (mkPrs {
+                fetch = _: ./fake-pr;
+                prs.two = {
+                  pr = 8;
+                  attrs = [ "fake-plugins.two" ];
+                  paths."fake-plugins.two" = "pkgs/development/custom-pkg/default.nix";
+                };
+              }).overlay
+            ];
+          };
+        in
+        [
+          (both.fake-plugins.one ? fixedWith)
+          (both.fake-plugins.callPackage ({ one }: one ? fixedWith) { })
+          both.fake-plugins.two.version
+          (both.fake-plugins.callPackage ({ two }: two.version) { })
+        ];
+      expected = [
+        true
+        true
+        "2.0"
+        "2.0"
+      ];
+    };
+    # Missing intermediate attributes are created as empty sets.
+    testPrMissingIntermediateAttr = {
+      expr =
+        (import nixpkgs {
+          inherit system;
+          overlays = [
+            (_: _: { emptySet = { }; })
+            (mkPrs {
+              fetch = _: ./fake-pr;
+              prs.deep = {
+                pr = 9;
+                attrs = [ "emptySet.bar.baz" ];
+                paths."emptySet.bar.baz" = "pkgs/development/custom-pkg/default.nix";
+              };
+            }).overlay
+          ];
+        }).emptySet.bar.baz.version;
+      expected = "2.0";
+    };
     testPrScopeInOverlay = {
       expr = withPrs.fake-plugins.one.version;
       expected = "1.0";
@@ -2016,6 +2084,7 @@ in
         import server
         assert server._display_host('::') == '[::1]'
         assert server._display_host('0:0:0:0:0:0:0:0') == '[::1]'
+        assert server._display_host('::ffff:0.0.0.0') == '127.0.0.1'
         assert server._display_host('::1') == '[::1]'
         assert server._display_host('2001:db8::1') == '[2001:db8::1]'
         assert server._display_host('127.0.0.1') == '127.0.0.1'

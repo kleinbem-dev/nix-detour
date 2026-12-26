@@ -53,9 +53,9 @@ let
         if tail == [ ] then
           if isScope then set.overrideScope (_: _: { ${head} = value; }) else set // { ${head} = value; }
         else if isScope then
-          set.overrideScope (_: prevSet: { ${head} = setAt prevSet.${head} tail value; })
+          set.overrideScope (_: prevSet: { ${head} = setAt (prevSet.${head} or { }) tail value; })
         else
-          set // { ${head} = setAt set.${head} tail value; };
+          set // { ${head} = setAt (set.${head} or { }) tail value; };
     in
     lib.mapAttrs (
       top: names:
