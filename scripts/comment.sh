@@ -6,7 +6,8 @@
 # updated after each check, removed when the check was skipped (MOVED is
 # false: the PR no longer moves the input). A check that failed (OUTCOME isn't
 # success) says so instead of leaving an older report. Only a bot's comments
-# are touched, and copies that two runs at once left are removed.
+# (or the authenticated token owner's, when using a personal access token) are
+# touched, and copies that two runs at once left are removed.
 # Environment: PR, MOVED, OUTCOME, KEY, RUN_URL, GH_TOKEN (pull requests
 # write) and GITHUB_REPOSITORY.
 set -euo pipefail
@@ -15,10 +16,19 @@ report="${1:-}"
 repo="${GITHUB_REPOSITORY:?}"
 marker="<!-- nix-detour update: ${KEY:-} -->"
 comments="repos/$repo/issues/$PR/comments"
+# Installation tokens cannot call /user; personal access tokens return the
+# token owner's login so their own comments are matched too.
+if ! viewer=$(gh api user --jq '.login // empty' 2>/dev/null); then
+  viewer=""
+fi
+author='.user.type == "Bot"'
+if [[ -n $viewer ]]; then
+  author="($author or .user.login == $(jq -n --arg u "$viewer" '$u'))"
+fi
 # A variable first, so a failed call stops the script; the marker as a JSON
 # string, since KEY is the caller's text.
 found=$(gh api "$comments" --paginate \
-  --jq ".[] | select(.user.type == \"Bot\" and (.body | startswith($(jq -n --arg m "$marker" '$m')))) | .id")
+  --jq ".[] | select($author and (.body | startswith($(jq -n --arg m "$marker" '$m')))) | .id")
 ids=()
 while IFS= read -r id; do
   [[ -z $id ]] || ids+=("$id")

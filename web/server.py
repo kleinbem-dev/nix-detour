@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import http.server
+import ipaddress
 import json
 import logging
 import os
@@ -508,13 +509,23 @@ class DetourHandler(http.server.SimpleHTTPRequestHandler):
         self._run_cli(argv, target, timeout=30)
 
 
+def _display_host(bind: str) -> str:
+    try:
+        addr = ipaddress.ip_address(bind)
+    except ValueError:
+        return f"[{bind}]" if ":" in bind else bind
+    if isinstance(addr, ipaddress.IPv6Address):
+        return "[::1]" if addr.is_unspecified else f"[{bind}]"
+    return bind
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     class _Server(http.server.ThreadingHTTPServer):
         address_family = socket.AF_INET6 if ":" in args.bind else socket.AF_INET
 
     server = _Server((args.bind, PORT), DetourHandler)
-    host = f"[{args.bind}]" if ":" in args.bind else args.bind
+    host = _display_host(args.bind)
     print(f"Serving nix-detour dashboard at http://{host}:{PORT}")
     try:
         server.serve_forever()
