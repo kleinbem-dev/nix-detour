@@ -513,7 +513,7 @@ def _display_host(bind: str) -> str:
     try:
         addr = ipaddress.ip_address(bind)
     except ValueError:
-        return f"[{bind}]" if ":" in bind else bind
+        return f"[{bind}]" if ":" in bind else (bind or "127.0.0.1")
     if isinstance(addr, ipaddress.IPv6Address):
         if addr.ipv4_mapped is not None and addr.ipv4_mapped.is_unspecified:
             return "127.0.0.1"
