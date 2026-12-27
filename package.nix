@@ -38,7 +38,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     inherit (finalAttrs) pname version src;
     sourceRoot = "${finalAttrs.src.name}/web";
     fetcherVersion = 2;
-    hash = "sha256-laPvpZCLNrSw6C3T0bA7F4COs/LJkD7rbTUI3VTA9wc=";
+    hash = "sha256-ale/TltuS+Yj6IiQUyDFYskCjIoUkjK3CV+noxSI1XE=";
   };
 
   npmRoot = "web";
