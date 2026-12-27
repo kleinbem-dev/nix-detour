@@ -50,6 +50,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     nodejs
     npmHooks.npmConfigHook
     makeBinaryWrapper
+    python3
   ];
 
   buildInputs = [
@@ -68,6 +69,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   checkPhase = ''
     runHook preCheck
     npm --prefix web run check
+    PYTHONPYCACHEPREFIX="$TMPDIR/pycache" python3 -m py_compile web/server.py web/server_lib/*.py
     runHook postCheck
   '';
 
@@ -87,6 +89,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     # Read by bash, here or through ssh on another host: not wrapped.
     install -Dm644 scripts/generations.sh "$out/share/nix-detour/generations.sh"
     install -Dm755 web/server.py "$out/libexec/nix-detour/server.py"
+    install -Dm644 web/server_lib/*.py -t "$out/libexec/nix-detour/server_lib"
     install -Dm755 scripts/nix-detour.sh "$out/bin/nix-detour"
 
     substituteInPlace "$out/bin/nix-detour" \
@@ -151,32 +154,45 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
   passthru = {
     updateScript = nix-update-script { };
-    tests.cli =
-      runCommand "${finalAttrs.pname}-cli-smoke"
-        {
-          nativeBuildInputs = [
-            finalAttrs.finalPackage
-            jq
-          ];
-        }
-        ''
-          nix-detour --help >/dev/null
-          nix-detour hold add --file holds.json --from stable --reason "smoke test" --until-version 2.0.0 hello
-          test "$(jq -r '.hello.from' holds.json)" = "stable"
-          nix-detour hold list --file holds.json | grep -q "hello"
-          nix-detour hold remove --file holds.json hello
-          test "$(jq 'length' holds.json)" = "0"
+    tests = {
+      cli =
+        runCommand "${finalAttrs.pname}-cli-smoke"
+          {
+            nativeBuildInputs = [
+              finalAttrs.finalPackage
+              jq
+            ];
+          }
+          ''
+            nix-detour --help >/dev/null
+            nix-detour hold add --file holds.json --from stable --reason "smoke test" --until-version 2.0.0 hello
+            test "$(jq -r '.hello.from' holds.json)" = "stable"
+            nix-detour hold list --file holds.json | grep -q "hello"
+            nix-detour hold remove --file holds.json hello
+            test "$(jq 'length' holds.json)" = "0"
 
-          nix-detour pr add --file prs.json --no-pin --pr 42 --repo owner/nixpkgs --attrs foo foo
-          test "$(jq -r '.foo.pr' prs.json)" = "42"
-          nix-detour pr list --file prs.json | grep -q "foo"
-          nix-detour pr remove --file prs.json foo
-          test "$(jq 'length' prs.json)" = "0"
+            nix-detour pr add --file prs.json --no-pin --pr 42 --repo owner/nixpkgs --attrs foo foo
+            test "$(jq -r '.foo.pr' prs.json)" = "42"
+            nix-detour pr list --file prs.json | grep -q "foo"
+            nix-detour pr remove --file prs.json foo
+            test "$(jq 'length' prs.json)" = "0"
 
-          test -f "${finalAttrs.finalPackage}/share/nix-detour/web/index.html"
-          test -f "${finalAttrs.finalPackage}/share/nix-detour/nix/overlay.nix"
-          touch "$out"
-        '';
+            test -f "${finalAttrs.finalPackage}/share/nix-detour/web/index.html"
+            test -f "${finalAttrs.finalPackage}/share/nix-detour/nix/overlay.nix"
+            touch "$out"
+          '';
+      server =
+        runCommand "${finalAttrs.pname}-server-check"
+          {
+            __darwinAllowLocalNetworking = true;
+            nativeBuildInputs = [ python3 ];
+          }
+          ''
+            PYTHONPATH="${finalAttrs.finalPackage}/libexec/nix-detour" \
+              python3 -m unittest discover -s ${./tests} -p 'test_server.py' -v
+            touch "$out"
+          '';
+    };
   };
 
   meta = {

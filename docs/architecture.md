@@ -23,10 +23,10 @@ flowchart LR
 | `overlay.nix`, `prs.nix`, `watch.nix` | Pure Nix library implementing held-package overlays, nixpkgs PR attribute extraction, and update-watch collectors. | `overlay.nix`, `prs.nix`, `watch.nix` |
 | `scripts/` | Bash CLI dispatcher and subcommand helpers packaged with wrapped runtime dependencies in `package.nix`. | `scripts/nix-detour.sh`, `scripts/hold.sh`, `scripts/prs.sh`, `scripts/release-check.sh`, `scripts/worked.sh` |
 | `web/src/` | Static SvelteKit 3 + Svelte 5 + `@kleinbem/web-config` dashboard for inspecting, filtering, importing, and releasing detours. | `web/src/routes/+page.svelte`, `web/src/utils.ts`, `web/src/components/` |
-| `web/server.py` | Python stdlib HTTP server serving the static SPA and proxying local git/CLI operations and upstream PR status checks. | `web/server.py` |
+| `web/server.py`, `web/server_lib/` | Thin CLI entrypoint (`server.py`) and modular stdlib HTTP server (`server_lib/{validation,github,handler}.py`) serving the static SPA, local git/CLI proxy, and cached upstream PR status checks. | `web/server.py`, `web/server_lib/` |
 | `package.nix`, `module.nix` | Builds `nix-detour` (CLI + web assets + `web-server`) with `fetchNpmDeps` (`fetcherVersion = 2`) and defines `services.nix-detour-web`. | `package.nix`, `module.nix` |
 | `hold-release/`, `pr-merged/`, `pr-pin/`, `update/` | Reusable GitHub Actions automating hold release checks and nixpkgs PR status updates. | `hold-release/action.yml`, `pr-merged/action.yml`, `pr-pin/action.yml`, `update/action.yml` |
-| `tests/` | Hermetic Nix evaluation and build tests (`tests/default.nix`) plus web utility tests (`web/test/utils.test.ts`). | `tests/default.nix`, `web/test/utils.test.ts` |
+| `tests/` | Hermetic Nix evaluation and build tests (`tests/default.nix`), Python server unit/HTTP tests (`tests/test_server.py`), and web utility tests (`web/test/utils.test.ts`). | `tests/default.nix`, `tests/test_server.py`, `web/test/utils.test.ts` |
 
 ## Invariants
 
