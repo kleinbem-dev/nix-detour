@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DetourItem } from '../types';
-  import { generateCliCommand, modalDialog } from '../utils';
+  import { generateCliCommand, modalDialog, safeHttpUrl } from '../utils';
 
   interface Props {
     item: DetourItem;
@@ -10,6 +10,7 @@
   let { item, onClose }: Props = $props();
 
   let cliCommand = $derived(generateCliCommand(item));
+  let safeLink = $derived(safeHttpUrl(item.link));
   let jsonString = $derived(JSON.stringify(item.raw, null, 2));
 
   let copiedCli = $state(false);
@@ -122,16 +123,16 @@
       </div>
 
       <!-- Upstream Reference -->
-      {#if item.link}
+      {#if safeLink}
         <div>
           <div class="text-xs uppercase tracking-wider text-muted font-medium mb-1">Upstream Reference</div>
           <a
-            href={item.link}
+            href={safeLink}
             target="_blank"
             rel="noopener noreferrer"
             class="inline-flex items-center gap-2 text-status-info hover:underline font-mono text-xs break-all"
           >
-            <span>{item.link}</span>
+            <span>{safeLink}</span>
             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
             </svg>

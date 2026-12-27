@@ -13,6 +13,19 @@ export function shQuote(val: string): string {
   return "'" + val.replace(/'/g, "'\\''") + "'";
 }
 
+// Allows only http(s) URLs before binding user-supplied links to anchor hrefs.
+export function safeHttpUrl(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Opens a native <dialog> as a modal and closes it on backdrop clicks.
 export function modalDialog(el: HTMLDialogElement): () => void {
   if (!el.open) el.showModal();
@@ -65,7 +78,7 @@ export function parseHolds(holds: Record<string, HoldEntry> | null | undefined):
         ageDays: calculateAgeDays(entry.since),
         since: entry.since || 'unknown',
         reason: entry.reason || 'No description provided',
-        link: entry.link,
+        link: safeHttpUrl(entry.link),
         releaseWhen: entry.releaseWhen,
         untilVersion: entry.untilVersion,
         tests: entry.tests,

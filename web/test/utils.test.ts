@@ -1,6 +1,7 @@
 import {
   calculateAgeDays,
   shQuote,
+  safeHttpUrl,
   prStatusKey,
   parseHolds,
   parsePrs,
@@ -228,6 +229,16 @@ test('validateEntries accepts valid schemas and rejects malformed hold and PR en
     validateEntries({ prpkg: { pr: 10, owner: 'o', repo: 'r', rev: '', narHash: '', attrs: [123] } }, 'pr') ?? '',
     'invalid attrs'
   );
+});
+
+test('safeHttpUrl allows only http(s) URLs', () => {
+  assertEqual(safeHttpUrl('https://github.com/NixOS/nixpkgs/pull/1'), 'https://github.com/NixOS/nixpkgs/pull/1');
+  assertEqual(safeHttpUrl('http://127.0.0.1:8080/status'), 'http://127.0.0.1:8080/status');
+  assertEqual(safeHttpUrl('javascript:alert(1)'), undefined);
+  assertEqual(safeHttpUrl('data:text/html,<script>alert(1)</script>'), undefined);
+  assertEqual(safeHttpUrl(''), undefined);
+  const holds = parseHolds({ bad: { from: 'stable', reason: 'x', link: 'javascript:alert(1)' } });
+  assertEqual(holds[0].link, undefined);
 });
 
 console.log(`web unit tests: ${passed} passed`);
