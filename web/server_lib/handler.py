@@ -160,7 +160,7 @@ def make_handler(
                 upstream = qs.get("upstream", ["NixOS/nixpkgs"])[0]
                 norm_channel = normalize_channel(qs.get("channel", ["nixos-unstable"])[0])
                 if (
-                    not pr_val.isdigit()
+                    not (pr_val.isascii() and pr_val.isdigit())
                     or int(pr_val) <= 0
                     or not valid_repo(upstream)
                     or not norm_channel
@@ -229,7 +229,8 @@ def make_handler(
                 return
 
             if self.path == "/api/detour":
-                name = payload.get("name") or ""
+                raw_name = payload.get("name")
+                name = "" if raw_name is None else raw_name
                 kind = payload.get("kind")
                 entry = payload.get("entry")
                 if (

@@ -69,7 +69,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   checkPhase = ''
     runHook preCheck
     npm --prefix web run check
-    python3 -m py_compile web/server.py web/server_lib/*.py
+    PYTHONPYCACHEPREFIX="$TMPDIR/pycache" python3 -m py_compile web/server.py web/server_lib/*.py
     runHook postCheck
   '';
 
@@ -89,7 +89,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     # Read by bash, here or through ssh on another host: not wrapped.
     install -Dm644 scripts/generations.sh "$out/share/nix-detour/generations.sh"
     install -Dm755 web/server.py "$out/libexec/nix-detour/server.py"
-    cp -r web/server_lib "$out/libexec/nix-detour/server_lib"
+    install -Dm644 web/server_lib/*.py -t "$out/libexec/nix-detour/server_lib"
     install -Dm755 scripts/nix-detour.sh "$out/bin/nix-detour"
 
     substituteInPlace "$out/bin/nix-detour" \

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -53,7 +54,13 @@ def github_api_get(endpoint: str, *, gh_bin: str | None = None) -> dict | None:
             parsed = json.loads(response.read().decode("utf-8"))
             if isinstance(parsed, dict):
                 return parsed
-    except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError) as e:
+    except (
+        OSError,
+        http.client.HTTPException,
+        urllib.error.URLError,
+        json.JSONDecodeError,
+        UnicodeDecodeError,
+    ) as e:
         log.debug("GitHub API request failed for %s: %s", endpoint, e)
     return None
 
@@ -75,6 +82,8 @@ class PrStatusCache:
         self._entries: dict[str, tuple[float, dict]] = {}
 
     def put(self, key: str, ts: float, value: dict) -> None:
+        if self.max_entries <= 0:
+            return
         with self._lock:
             if len(self._entries) >= self.max_entries and key not in self._entries:
                 for k in [k for k, (t, _) in self._entries.items() if ts - t >= self.ttl]:

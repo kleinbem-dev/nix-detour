@@ -123,7 +123,11 @@ def detect_git_root() -> str | None:
 
 def main(argv: list[str] | None = None) -> int:
     args, _ = build_parser().parse_known_args(argv)
-    port = int(args.port_pos) if args.port_pos and args.port_pos.isdigit() else args.port
+    port = (
+        int(args.port_pos)
+        if args.port_pos and args.port_pos.isascii() and args.port_pos.isdigit()
+        else args.port
+    )
     static_dir = args.static_dir_pos or args.static_dir or os.path.join(_HERE, "build")
     config = ServerConfig(
         static_dir=static_dir,
