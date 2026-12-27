@@ -1826,6 +1826,52 @@ in
         MOCK_REACH=1 PATH="$PWD/mockbin:$PATH" bash "$scripts/reach.sh" . reach-holds.json > reach.out
         grep -q '^unchecked hostA closure query failed:' reach.out
 
+        # A hold that doesn't reach: works when the other derivation is cached or
+        # builds here, else unproven, and only that makes the check unclean.
+        mkdir -p mockdup
+        cat << 'EOF' > mockdup/nix-store
+        #!${pkgs.runtimeShell}
+        echo /nix/store/cccc-pkgA.drv
+        EOF
+        cat << 'EOF' > mockdup/nix
+        #!${pkgs.runtimeShell}
+        case "$*" in
+          *"builtins.currentSystem"*) printf 'x86_64-linux' ;;
+          *"--apply builtins.attrNames"*) echo '["hostA"]' ;;
+          *".target.drvPath"*) printf '/nix/store/hhhh-hostA.drv' ;;
+          *".pkgs --apply"*) echo '{"pkgA":["/nix/store/cccc-pkgA.drv"]}' ;;
+          *"--dry-run"*)
+            [ -n "''${MOCK_CACHED:-}" ] || echo "  /nix/store/cccc-pkgA.drv" >&2
+            ;;
+          *"build"*"/nix/store/cccc-pkgA.drv^*"*) [ -n "''${MOCK_BUILDS:-}" ] ;;
+          *) exit 1 ;;
+        esac
+        EOF
+        chmod +x mockdup/nix mockdup/nix-store
+        reach() { PATH="$PWD/mockdup:$PATH" bash "$scripts/reach.sh" . reach-holds.json "$@"; }
+        dup='unreached pkgA hostA /nix/store/cccc-pkgA.drv'
+        test "$(MOCK_CACHED=1 reach)" = "$dup works"
+        test "$(MOCK_BUILDS=1 reach --build)" = "$dup works"
+        test "$(MOCK_BUILDS=1 reach)" = "$dup unproven"
+        test "$(reach --build)" = "$dup unproven"
+        test "$(MOCK_BUILDS=1 NIX_DETOUR_SYSTEMS=aarch64-linux reach --build)" = "$dup unproven"
+        (
+          cd work_repo
+          cp ../reach-holds.json held-packages.json
+          mkdir -p rtemp
+          : > nothing.txt
+          for builds in 1 ""; do
+            : > gh_out
+            MOCK_BUILDS=$builds PATH="$TMPDIR/mockdup:$PATH" \
+              FLAKE=. HOLDS=held-packages.json INPUT=nixpkgs BASE=main MODE=report BRANCH=main BUILD=true \
+              RUNNER_TEMP=$PWD/rtemp GITHUB_OUTPUT=$PWD/gh_out GITHUB_STEP_SUMMARY=$PWD/gh_summary \
+              bash "$scripts/hold.sh" nothing.txt
+            grep -qx 'unreached=pkgA' gh_out
+            grep -q 'pkgA.*in.*hostA' gh_out
+            grep -qx "clean=$([ -n "$builds" ] && echo true || echo false)" gh_out
+          done
+        )
+
         # hold.sh: multi-round hold & rollback of still-broken hold in report mode + commit safety checks
         (
           cd work_repo

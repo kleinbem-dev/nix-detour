@@ -298,6 +298,9 @@ the action also lists the holds it still has unheld: a derivation in its
 closure with the held package's name that isn't the held one, such as one from
 another flake's `packages` output or an `import nixpkgs` in a module. That
 hold can't fix the target; take the package from the target's `pkgs` instead.
+One that a substituter has, or that builds in the run (`build: true`, the
+runner's system), is listed but doesn't make the check fail: an override of the
+held package looks the same and is fine.
 
 ```yaml
 # in the workflow that opens or updates the lock PR, after installing Nix
