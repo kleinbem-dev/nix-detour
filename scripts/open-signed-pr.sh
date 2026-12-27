@@ -62,16 +62,44 @@ jq -n \
       fileChanges: {additions: $additions[0], deletions: $deletions}
   }}}' | gh api graphql --input - >/dev/null
 
+# Returns 0 when the new PR body lists any NixOS module not already recorded in
+# the existing PR body (preferring the deterministic marker comment, falling
+# back to the legacy Draft line for PRs created before the marker existed).
+has_new_modules() {
+  jq -ne --arg old "$1" --arg new "$2" '
+    def modules:
+      gsub("\r"; "")
+      | ((capture("(?m)^[ \t]*<!-- nix-detour-modules:[ \t]*(?<m>[^\n]*?)[ \t]*-->[ \t]*$").m)
+        // (capture("(?m)^Draft: the NixOS module\\(s\\) (?<m>[^\n]+?) come from this entry too\\.").m)
+        // "")
+      | split(",")
+      | map(gsub("^\\s+|\\s+$"; ""))
+      | map(select(length > 0))
+      | unique;
+    (($new | modules) - ($old | modules)) | length > 0
+  ' >/dev/null
+}
+
 # Resetting the branch makes it identical to its base for an instant, and GitHub
 # sometimes closes an open PR for it right then; reopen it instead. A PR closed
 # by hand is reopened too: the change is still due.
 # no-link: GitHub closes a PR whose head has nothing to merge by design.
-state=$(gh pr list --head "$branch" --state all --limit 1 --json state --jq '.[0].state // empty')
+pr_json=$(gh pr list --head "$branch" --state all --limit 1 --json state,isDraft,body)
+state=$(jq -r '.[0].state // empty' <<<"$pr_json")
+is_draft=$(jq -r '.[0].isDraft // false' <<<"$pr_json")
+existing_body=$(jq -r '.[0].body // empty' <<<"$pr_json")
 if [[ $state == CLOSED ]]; then
   gh pr reopen "$branch"
   state=OPEN
 fi
 if [[ $state == OPEN ]]; then
+  # Convert an existing ready PR back to draft when --draft brings modules the
+  # PR didn't already list, before updating the body so a failed conversion
+  # doesn't record the new modules as already seen. Keep it ready when all new
+  # modules were already listed (maintainers migrated them and marked it ready).
+  if $draft && [[ $is_draft != true ]] && has_new_modules "$existing_body" "$body"; then
+    gh pr ready --undo "$branch" >/dev/null
+  fi
   # The PR of an earlier run: it describes that run's change (another pin),
   # and may target another base than the one its branch was just rebuilt on.
   gh pr edit "$branch" --base "$base" --title "$title" --body "$body" >/dev/null
