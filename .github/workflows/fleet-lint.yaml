@@ -23,5 +23,5 @@ jobs:
         with:
           fetch-depth: 0 # gitleaks and closing-keywords scan every commit of the PR
           persist-credentials: false
-      - uses: kleinbem/actions/nix-setup@3c9d160f86dea7e660d3c3464b5e8cb68c492adc # v1.12.0
-      - uses: kleinbem/actions/lint@3c9d160f86dea7e660d3c3464b5e8cb68c492adc # v1.12.0
+      - uses: kleinbem/actions/nix-setup@d24fe938b1d979a618351be4173beb8294d8578d # v1.13.0
+      - uses: kleinbem/actions/lint@d24fe938b1d979a618351be4173beb8294d8578d # v1.13.0

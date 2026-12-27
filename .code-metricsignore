@@ -1,0 +1,7 @@
+# Generated lockfiles, vendored agent skills, and synthetic Nix test fixtures
+flake.lock
+web/package-lock.json
+.agents/
+.claude/
+tests/fake-pr/
+tests/fix/

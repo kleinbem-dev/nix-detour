@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DetourItem, PrStatusInfo } from '../types';
-  import { shQuote } from '../utils';
+  import { safeHttpUrl, shQuote } from '../utils';
 
   interface Props {
     item: DetourItem;
@@ -30,6 +30,7 @@
   const cliCommand = $derived(
     `nix-detour release ${/^[a-zA-Z0-9_.-]+$/.test(item.name) ? item.name : shQuote(item.name)}`
   );
+  const upstreamLink = $derived(safeHttpUrl(item.link || prStatus?.url));
 
   async function copyCliCommand() {
     try {
@@ -142,7 +143,7 @@
         <button
           type="button"
           onclick={() => onSelect(item)}
-          class="text-left text-heading hover:text-accent transition-colors cursor-pointer truncate max-w-full block"
+          class="text-left text-heading hover:text-accent-soft-fg transition-colors cursor-pointer truncate max-w-full block"
         >
           {item.name}
         </button>
@@ -234,9 +235,9 @@
 
   <!-- Bottom actions / footer -->
   <div class="flex items-center justify-between gap-2 pt-3 border-t border-line text-xs flex-wrap">
-    {#if item.link || prStatus?.url}
+    {#if upstreamLink}
       <a
-        href={item.link || prStatus?.url}
+        href={upstreamLink}
         target="_blank"
         rel="noopener noreferrer"
         class="inline-flex items-center gap-1 text-status-info hover:underline transition"

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DetourItem, PrStatusInfo } from '../types';
-  import { shQuote } from '../utils';
+  import { safeHttpUrl, shQuote } from '../utils';
 
   interface Props {
     items: DetourItem[];
@@ -75,7 +75,7 @@
               <button
                 type="button"
                 onclick={() => onSelect(item)}
-                class="text-sm font-bold text-heading hover:text-accent transition text-left cursor-pointer"
+                class="text-sm font-bold text-heading hover:text-accent-soft-fg transition text-left cursor-pointer"
               >
                 {item.name}
               </button>
@@ -117,14 +117,19 @@
           <td class="py-3 px-3 text-fg font-mono text-[11px]">
             <div class="flex items-center gap-2">
               {#if item.kind === 'pr'}
-                <a
-                  href={item.link || `https://github.com/${item.upstream || 'NixOS/nixpkgs'}/pull/${item.prNumber}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-status-info hover:underline truncate max-w-xs"
-                >
-                  {item.owner}/{item.repo}#{item.prNumber}
-                </a>
+                {@const prHref = safeHttpUrl(item.link || `https://github.com/${item.upstream || 'NixOS/nixpkgs'}/pull/${item.prNumber}`)}
+                {#if prHref}
+                  <a
+                    href={prHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-status-info hover:underline truncate max-w-xs"
+                  >
+                    {item.owner}/{item.repo}#{item.prNumber}
+                  </a>
+                {:else}
+                  <span class="text-fg truncate max-w-xs">{item.owner}/{item.repo}#{item.prNumber}</span>
+                {/if}
               {:else}
                 <span class="text-fg truncate max-w-xs">
                   {item.sourceLabel || item.fullSource || 'pinned'}
