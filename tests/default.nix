@@ -1841,14 +1841,14 @@ in
         #!${pkgs.runtimeShell}
         case "$*" in
           *"builtins.currentSystem"*) [ -z "''${MOCK_NO_SYSTEM:-}" ] && printf 'x86_64-linux' ;;
-          *"--apply builtins.attrNames"*) echo '["host that works"]' ;;
+          *"--apply builtins.attrNames"*) echo "''${MOCK_TARGETS:-[\"host that works\"]}" ;;
           *".target.drvPath"*) printf '/nix/store/hhhh-hostA.drv' ;;
           *".pkgs --apply"*) echo '{"pkgA":["/nix/store/cccc-pkgA.drv"]}' ;;
           *"--dry-run"*)
             if [ -n "''${MOCK_CACHED:-}" ]; then echo "  /nix/store/oooo-pkgA" >&2
             elif [ -z "''${MOCK_QUIET:-}" ]; then echo "  /nix/store/cccc-pkgA.drv" >&2; fi
             ;;
-          *"build"*"/nix/store/cccc-pkgA.drv^*"*) [ -n "''${MOCK_BUILDS:-}" ] ;;
+          *"build"*"/nix/store/cccc-pkgA.drv^*"*) echo build >> "$TMPDIR/builds"; [ -n "''${MOCK_BUILDS:-}" ] ;;
           *) exit 1 ;;
         esac
         EOF
@@ -1859,6 +1859,10 @@ in
         test "$(MOCK_BUILDS=1 reach --build)" = "$(dup works)"
         test "$(MOCK_BUILDS=1 reach)" = "$(dup unproven)"
         test "$(reach --build)" = "$(dup unproven)"
+        # One that fails is built once, not per target.
+        : > "$TMPDIR/builds"
+        test "$(MOCK_TARGETS='["hostA","hostB"]' reach --build | grep -c unproven)" = 2
+        test "$(wc -l < "$TMPDIR/builds")" = 1
         # A plan that --quiet hides is not a cached package.
         test "$(MOCK_QUIET=1 reach --build)" = "$(dup unproven)"
         test "$(MOCK_BUILDS=1 NIX_DETOUR_SYSTEMS=aarch64-linux reach --build)" = "$(dup unproven)"

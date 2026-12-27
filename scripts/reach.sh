@@ -46,6 +46,7 @@ works() {
   $build && [[ $system == "$native" ]] && nix build "${extra[@]}" --fallback --no-link "$1^*" >&2
 }
 
+declare -A states=()
 for system in "${systems[@]}"; do
   out="$flake#nixDetourTargets.$system"
   targets=$(nix eval "${extra[@]}" --json "$out" --apply builtins.attrNames 2>/dev/null) || {
@@ -75,8 +76,11 @@ for system in "${systems[@]}"; do
     }
     while read -r name dup; do
       [[ -n $name ]] || continue
-      if works "$dup" </dev/null; then state=works; else state=unproven; fi
-      echo "unreached $name $state $dup $target"
+      # Once per derivation: nix would build a failing one again for each target.
+      if [[ -z ${states[$dup]:-} ]]; then
+        if works "$dup" </dev/null; then states[$dup]=works; else states[$dup]=unproven; fi
+      fi
+      echo "unreached $name ${states[$dup]} $dup $target"
     done <<<"$found"
   done
 done
