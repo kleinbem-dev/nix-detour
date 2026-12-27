@@ -6,7 +6,9 @@ import {
   parseHolds,
   parsePrs,
   generateCliCommand,
-  validateEntries
+  validateEntries,
+  filterDetours,
+  sortDetours
 } from '../src/utils.ts';
 
 function assertEqual<T>(actual: T, expected: T, message?: string): void {
@@ -239,6 +241,39 @@ test('safeHttpUrl allows only http(s) URLs', () => {
   assertEqual(safeHttpUrl(''), undefined);
   const holds = parseHolds({ bad: { from: 'stable', reason: 'x', link: 'javascript:alert(1)' } });
   assertEqual(holds[0].link, undefined);
+});
+
+test('filterDetours and sortDetours handle categories, ready PRs, search, and sort orders', () => {
+  const items = [
+    ...parseHolds({
+      zeta: { from: 'stable', since: '2025-01-01', reason: 'broken upstream' },
+      alpha: { from: 'current', since: new Date().toISOString().slice(0, 10), patches: ['a.patch'], reason: 'patch' }
+    }),
+    ...parsePrs({
+      beta: { pr: 777, owner: 'o', repo: 'r', rev: '', narHash: '', attrs: ['beta-pkg'] }
+    })
+  ];
+  const readyLookup = (i: { prNumber?: number }) =>
+    i.prNumber === 777
+      ? {
+          pr: 777,
+          status: 'in-channel' as const,
+          state: 'closed',
+          draft: false,
+          merged: true,
+          inChannel: true,
+          details: 'landed',
+          title: 'beta',
+          url: 'https://github.com/NixOS/nixpkgs/pull/777',
+          channel: 'nixos-unstable'
+        }
+      : undefined;
+
+  assertEqual(filterDetours(items, 'stale', '', readyLookup).map((i) => i.name), ['zeta']);
+  assertEqual(filterDetours(items, 'ready', '', readyLookup).map((i) => i.name), ['beta']);
+  assertEqual(filterDetours(items, 'all', '777', readyLookup).map((i) => i.name), ['beta']);
+  assertEqual(sortDetours(items, 'name-asc', readyLookup).map((i) => i.name), ['alpha', 'beta', 'zeta']);
+  assertEqual(sortDetours(items, 'ready', readyLookup)[0].name, 'beta');
 });
 
 console.log(`web unit tests: ${passed} passed`);

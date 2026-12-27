@@ -2027,7 +2027,7 @@ in
           echo "the server at $1 did not come up" >&2
           return 1
         }
-        python3 ${../web/server.py} --port $port --static-dir . --holds "$PWD/held-packages.json" \
+        python3 ${nix-detour}/libexec/nix-detour/server.py --port $port --static-dir . --holds "$PWD/held-packages.json" \
           --prs "$PWD/nixpkgs-prs.json" --cli ${lib.getExe nix-detour} 2>server.log &
         trap 'kill $!' EXIT
         ready $url
@@ -2101,7 +2101,7 @@ in
 
         # Behind a reverse proxy: the proxied name is accepted, over http or https.
         echo '{}' > held-packages.json
-        python3 ${../web/server.py} --port 18766 --bind 127.0.0.1 --allowed-host detour.example \
+        python3 ${nix-detour}/libexec/nix-detour/server.py --port 18766 --bind 127.0.0.1 --allowed-host detour.example \
           --static-dir . --holds "$PWD/held-packages.json" --prs "$PWD/nixpkgs-prs.json" \
           --cli ${lib.getExe nix-detour} 2>proxied.log &
         trap 'kill $(jobs -p)' EXIT

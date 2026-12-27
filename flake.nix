@@ -179,6 +179,7 @@
         })
         // {
           package-smoke = nix-detour.passthru.tests.cli;
+          server = nix-detour.passthru.tests.server;
         }
       );
 

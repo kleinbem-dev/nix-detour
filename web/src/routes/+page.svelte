@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { initialHolds, initialPrs } from '../defaultData';
-  import { parseHolds, parsePrs, prStatusKey } from '../utils';
+  import { parseHolds, parsePrs, prStatusKey, filterDetours, sortDetours } from '../utils';
   import type {
     HoldEntry,
     PrEntry,
@@ -17,6 +17,7 @@
   import StatsBar from '../components/StatsBar.svelte';
   import DetourCard from '../components/DetourCard.svelte';
   import DetourListView from '../components/DetourListView.svelte';
+  import DetourToolbar from '../components/DetourToolbar.svelte';
   import DetailModal from '../components/DetailModal.svelte';
   import ImportModal from '../components/ImportModal.svelte';
   import NewDetourModal from '../components/NewDetourModal.svelte';
@@ -93,56 +94,8 @@
   let staleCount = $derived(allItems.filter((i) => i.ageDays > 14).length);
   let readyCount = $derived(allItems.filter((i) => Boolean(getPrStatus(i)?.inChannel)).length);
 
-  let filteredItems = $derived.by(() => {
-    const q = searchQuery.toLowerCase().trim();
-    return allItems.filter((item) => {
-      if (currentFilter === 'stale') {
-        if (item.ageDays <= 14) return false;
-      } else if (currentFilter === 'ready') {
-        if (!getPrStatus(item)?.inChannel) return false;
-      } else if (currentFilter !== 'all') {
-        if (item.kind !== currentFilter) return false;
-      }
-
-      if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.reason.toLowerCase().includes(q) ||
-        item.sourceLabel.toLowerCase().includes(q) ||
-        (item.releaseWhen && item.releaseWhen.toLowerCase().includes(q)) ||
-        (item.untilVersion && item.untilVersion.toLowerCase().includes(q)) ||
-        (item.untilChannel && item.untilChannel.toLowerCase().includes(q)) ||
-        (item.attrs && item.attrs.some((a) => a.toLowerCase().includes(q))) ||
-        (item.pythonPackages && item.pythonPackages.some((p) => p.toLowerCase().includes(q))) ||
-        (item.prNumber && String(item.prNumber).includes(q))
-      );
-    });
-  });
-
-  let sortedAndFilteredItems = $derived.by(() => {
-    const items = [...filteredItems];
-    switch (sortOption) {
-      case 'age-desc':
-        return items.sort((a, b) => b.ageDays - a.ageDays);
-      case 'age-asc':
-        return items.sort((a, b) => a.ageDays - b.ageDays);
-      case 'name-asc':
-        return items.sort((a, b) => a.name.localeCompare(b.name));
-      case 'name-desc':
-        return items.sort((a, b) => b.name.localeCompare(a.name));
-      case 'kind':
-        return items.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
-      case 'ready':
-        return items.sort((a, b) => {
-          const aReady = getPrStatus(a)?.inChannel ? 1 : 0;
-          const bReady = getPrStatus(b)?.inChannel ? 1 : 0;
-          if (aReady !== bReady) return bReady - aReady;
-          return b.ageDays - a.ageDays;
-        });
-      default:
-        return items;
-    }
-  });
+  let filteredItems = $derived(filterDetours(allItems, currentFilter, searchQuery, getPrStatus));
+  let sortedAndFilteredItems = $derived(sortDetours(filteredItems, sortOption, getPrStatus));
 
   async function refreshPrStatuses(prs: Record<string, PrEntry>) {
     let freshCached: Record<string, PrStatusInfo> = {};
@@ -423,79 +376,20 @@
 
     <!-- Toolbar: Results Count, Sort, and View Switcher -->
     {#if allItems.length > 0}
-      <div class="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface p-2.5 rounded-xl border border-line">
-        <div class="flex items-center gap-2 text-xs font-mono text-muted">
-          <span>
-            Showing <strong class="text-heading">{sortedAndFilteredItems.length}</strong> of
-            <strong class="text-heading">{allItems.length}</strong> packages
-          </span>
-          {#if searchQuery || currentFilter !== 'all'}
-            <button
-              type="button"
-              onclick={() => {
-                searchQuery = '';
-                currentFilter = 'all';
-              }}
-              class="text-[11px] text-accent-soft-fg hover:underline cursor-pointer ml-1"
-            >
-              Reset filters
-            </button>
-          {/if}
-        </div>
-
-        <div class="flex items-center gap-3 self-end sm:self-auto">
-          <!-- Sort Dropdown -->
-          <div class="flex items-center gap-1.5 text-xs text-muted font-mono">
-            <label for="sort-select">Sort:</label>
-            <select
-              id="sort-select"
-              value={sortOption}
-              onchange={(e) => setSortOption((e.target as HTMLSelectElement).value as SortOption)}
-              class="bg-bg border border-line rounded-lg px-2.5 py-1 text-xs font-mono text-heading focus:outline-none focus:border-accent cursor-pointer"
-            >
-              <option value="age-desc">Age: Oldest first</option>
-              <option value="age-asc">Age: Newest first</option>
-              <option value="name-asc">Name: A to Z</option>
-              <option value="name-desc">Name: Z to A</option>
-              <option value="ready">Ready to release</option>
-              <option value="kind">Kind (Hold/Fix/PR)</option>
-            </select>
-          </div>
-
-          <!-- View Mode Toggle -->
-          <div class="flex items-center bg-bg border border-line rounded-xl p-0.5" role="group" aria-label="View mode">
-            <button
-              type="button"
-              aria-pressed={viewMode === 'grid'}
-              onclick={() => setViewMode('grid')}
-              class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono transition cursor-pointer {viewMode === 'grid'
-                ? 'bg-accent text-accent-fg font-semibold shadow-xs'
-                : 'text-muted hover:text-heading'}"
-              title="Grid view"
-            >
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
-              </svg>
-              <span>Grid</span>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={viewMode === 'list'}
-              onclick={() => setViewMode('list')}
-              class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono transition cursor-pointer {viewMode === 'list'
-                ? 'bg-accent text-accent-fg font-semibold shadow-xs'
-                : 'text-muted hover:text-heading'}"
-              title="List view (dense)"
-            >
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-              <span>List</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <DetourToolbar
+        shownCount={sortedAndFilteredItems.length}
+        totalCount={allItems.length}
+        {searchQuery}
+        {currentFilter}
+        {sortOption}
+        {viewMode}
+        onResetFilters={() => {
+          searchQuery = '';
+          currentFilter = 'all';
+        }}
+        onSortChange={setSortOption}
+        onViewModeChange={setViewMode}
+      />
     {/if}
 
     <!-- Content: Grid or List -->

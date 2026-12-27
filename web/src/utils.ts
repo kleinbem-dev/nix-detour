@@ -1,4 +1,12 @@
-import type { HoldEntry, PrEntry, DetourItem, DetourKind } from './types';
+import type {
+  HoldEntry,
+  PrEntry,
+  DetourItem,
+  DetourKind,
+  DetourFilter,
+  PrStatusInfo,
+  SortOption
+} from './types';
 
 export function calculateAgeDays(sinceStr?: string): number {
   if (!sinceStr) return 0;
@@ -237,4 +245,64 @@ export function validateEntries(records: unknown, kind: 'hold' | 'pr'): string |
     }
   }
   return null;
+}
+
+export function filterDetours(
+  items: DetourItem[],
+  filter: DetourFilter,
+  searchQuery: string,
+  getPrStatus: (item: DetourItem) => PrStatusInfo | undefined
+): DetourItem[] {
+  const q = searchQuery.toLowerCase().trim();
+  return items.filter((item) => {
+    if (filter === 'stale') {
+      if (item.ageDays <= 14) return false;
+    } else if (filter === 'ready') {
+      if (!getPrStatus(item)?.inChannel) return false;
+    } else if (filter !== 'all') {
+      if (item.kind !== filter) return false;
+    }
+
+    if (!q) return true;
+    return (
+      item.name.toLowerCase().includes(q) ||
+      item.reason.toLowerCase().includes(q) ||
+      item.sourceLabel.toLowerCase().includes(q) ||
+      Boolean(item.releaseWhen && item.releaseWhen.toLowerCase().includes(q)) ||
+      Boolean(item.untilVersion && item.untilVersion.toLowerCase().includes(q)) ||
+      Boolean(item.untilChannel && item.untilChannel.toLowerCase().includes(q)) ||
+      Boolean(item.attrs && item.attrs.some((a) => a.toLowerCase().includes(q))) ||
+      Boolean(item.pythonPackages && item.pythonPackages.some((p) => p.toLowerCase().includes(q))) ||
+      Boolean(item.prNumber && String(item.prNumber).includes(q))
+    );
+  });
+}
+
+export function sortDetours(
+  items: DetourItem[],
+  sortOption: SortOption,
+  getPrStatus: (item: DetourItem) => PrStatusInfo | undefined
+): DetourItem[] {
+  const copy = [...items];
+  switch (sortOption) {
+    case 'age-desc':
+      return copy.sort((a, b) => b.ageDays - a.ageDays);
+    case 'age-asc':
+      return copy.sort((a, b) => a.ageDays - b.ageDays);
+    case 'name-asc':
+      return copy.sort((a, b) => a.name.localeCompare(b.name));
+    case 'name-desc':
+      return copy.sort((a, b) => b.name.localeCompare(a.name));
+    case 'kind':
+      return copy.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+    case 'ready':
+      return copy.sort((a, b) => {
+        const aReady = getPrStatus(a)?.inChannel ? 1 : 0;
+        const bReady = getPrStatus(b)?.inChannel ? 1 : 0;
+        if (aReady !== bReady) return bReady - aReady;
+        return b.ageDays - a.ageDays;
+      });
+    default:
+      return copy;
+  }
 }

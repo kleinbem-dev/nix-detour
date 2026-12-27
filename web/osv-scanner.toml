@@ -4,5 +4,5 @@
 # if no release by then.
 [[IgnoredVulns]]
 id = "GHSA-fc5q-39xc-vjpf"
-ignoreUntil = 2026-12-18
+ignoreUntil = 2027-01-31
 reason = "No fixed picomatch release (<= 4.0.7; fixes pending in micromatch/picomatch#262-#266); build-time only via vite/tinyglobby/fdir, matches trusted build globs"
