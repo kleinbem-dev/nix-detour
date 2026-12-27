@@ -1831,17 +1831,22 @@ in
         mkdir -p mockdup
         cat << 'EOF' > mockdup/nix-store
         #!${pkgs.runtimeShell}
-        echo /nix/store/cccc-pkgA.drv
+        case "$*" in
+          "-qR "*) echo /nix/store/cccc-pkgA.drv ;;
+          "-q --outputs "*) echo /nix/store/oooo-pkgA ;;
+          *) exit 1 ;;
+        esac
         EOF
         cat << 'EOF' > mockdup/nix
         #!${pkgs.runtimeShell}
         case "$*" in
-          *"builtins.currentSystem"*) printf 'x86_64-linux' ;;
-          *"--apply builtins.attrNames"*) echo '["hostA"]' ;;
+          *"builtins.currentSystem"*) [ -z "''${MOCK_NO_SYSTEM:-}" ] && printf 'x86_64-linux' ;;
+          *"--apply builtins.attrNames"*) echo '["host that works"]' ;;
           *".target.drvPath"*) printf '/nix/store/hhhh-hostA.drv' ;;
           *".pkgs --apply"*) echo '{"pkgA":["/nix/store/cccc-pkgA.drv"]}' ;;
           *"--dry-run"*)
-            [ -n "''${MOCK_CACHED:-}" ] || echo "  /nix/store/cccc-pkgA.drv" >&2
+            if [ -n "''${MOCK_CACHED:-}" ]; then echo "  /nix/store/oooo-pkgA" >&2
+            elif [ -z "''${MOCK_QUIET:-}" ]; then echo "  /nix/store/cccc-pkgA.drv" >&2; fi
             ;;
           *"build"*"/nix/store/cccc-pkgA.drv^*"*) [ -n "''${MOCK_BUILDS:-}" ] ;;
           *) exit 1 ;;
@@ -1849,12 +1854,16 @@ in
         EOF
         chmod +x mockdup/nix mockdup/nix-store
         reach() { PATH="$PWD/mockdup:$PATH" bash "$scripts/reach.sh" . reach-holds.json "$@"; }
-        dup='unreached pkgA hostA /nix/store/cccc-pkgA.drv'
-        test "$(MOCK_CACHED=1 reach)" = "$dup works"
-        test "$(MOCK_BUILDS=1 reach --build)" = "$dup works"
-        test "$(MOCK_BUILDS=1 reach)" = "$dup unproven"
-        test "$(reach --build)" = "$dup unproven"
-        test "$(MOCK_BUILDS=1 NIX_DETOUR_SYSTEMS=aarch64-linux reach --build)" = "$dup unproven"
+        dup() { echo "unreached pkgA $1 /nix/store/cccc-pkgA.drv host that works"; }
+        test "$(MOCK_CACHED=1 reach)" = "$(dup works)"
+        test "$(MOCK_BUILDS=1 reach --build)" = "$(dup works)"
+        test "$(MOCK_BUILDS=1 reach)" = "$(dup unproven)"
+        test "$(reach --build)" = "$(dup unproven)"
+        # A plan that --quiet hides is not a cached package.
+        test "$(MOCK_QUIET=1 reach --build)" = "$(dup unproven)"
+        test "$(MOCK_BUILDS=1 NIX_DETOUR_SYSTEMS=aarch64-linux reach --build)" = "$(dup unproven)"
+        if MOCK_NO_SYSTEM=1 reach > nosystem.out; then echo "reach.sh without a system should fail" >&2; exit 1; fi
+        grep -q '^unchecked ' nosystem.out
         (
           cd work_repo
           cp ../reach-holds.json held-packages.json
@@ -1867,7 +1876,7 @@ in
               RUNNER_TEMP=$PWD/rtemp GITHUB_OUTPUT=$PWD/gh_out GITHUB_STEP_SUMMARY=$PWD/gh_summary \
               bash "$scripts/hold.sh" nothing.txt
             grep -qx 'unreached=pkgA' gh_out
-            grep -q 'pkgA.*in.*hostA' gh_out
+            grep -q 'pkgA.*in.*host that works.*cccc-pkgA.drv' gh_out
             grep -qx "clean=$([ -n "$builds" ] && echo true || echo false)" gh_out
           done
         )

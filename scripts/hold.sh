@@ -204,7 +204,7 @@ if $checked; then
   [[ ${BUILD:-} != true ]] || reach_args=(--build)
   "$here/reach.sh" "$FLAKE" "$HOLDS" "${reach_args[@]}" >"$RUNNER_TEMP/unreached.txt" || true
   mapfile -t unreached < <(awk '$1 == "unreached" {print $2}' "$RUNNER_TEMP/unreached.txt" | sort -u)
-  mapfile -t unproven < <(awk '$1 == "unreached" && $5 != "works" {print $2}' "$RUNNER_TEMP/unreached.txt" | sort -u)
+  mapfile -t unproven < <(awk '$1 == "unreached" && $3 != "works" {print $2}' "$RUNNER_TEMP/unreached.txt" | sort -u)
   mapfile -t reachUnchecked < <(awk '$1 == "unchecked" {print $2}' "$RUNNER_TEMP/unreached.txt" | sort -u)
 fi
 
@@ -213,8 +213,8 @@ line() {
 }
 # The unreached holds in state $1 (reach.sh's works or unproven).
 unreached_lines() {
-  local kind name target drv state
-  while read -r kind name target drv state; do
+  local kind name state drv target
+  while read -r kind name state drv target; do
     [[ $kind == unreached && $state == "$1" ]] || continue
     echo "- \`$name\` in \`$target\`: \`$drv\`"
   done <"$RUNNER_TEMP/unreached.txt"

@@ -54,8 +54,9 @@ inputs:
     default: "false"
   build:
     description: >-
-      Build the watched packages no substituter has; "fetches" builds only
-      their fixed-output derivations (a stale hash shows there, in minutes),
+      Build the watched packages no substituter has, and the derivations in a
+      target that a hold doesn't reach (see unreached); "fetches" builds only
+      the watched packages' fixed-output derivations (a stale hash shows there, in minutes),
       "false" only evaluates
     default: "true"
   comment:
