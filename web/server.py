@@ -16,14 +16,14 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from server_lib.github import (
+from server_lib.github import (  # noqa: E402
     CACHE_TTL,
     MAX_CACHE_ENTRIES,
     PrStatusCache,
     github_api_get,
 )
-from server_lib.handler import MAX_BODY_BYTES, ServerConfig, make_handler
-from server_lib.validation import (
+from server_lib.handler import MAX_BODY_BYTES, ServerConfig, make_handler  # noqa: E402
+from server_lib.validation import (  # noqa: E402
     RE_CHANNEL,
     RE_NAME,
     RE_REPO,

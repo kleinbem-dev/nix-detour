@@ -49,7 +49,7 @@ def github_api_get(endpoint: str, *, gh_bin: str | None = None) -> dict | None:
         if token:
             req.add_header("Authorization", f"Bearer {token}")
         # Fixed https://api.github.com origin; endpoint components are validated by callers.
-        with urllib.request.urlopen(req, timeout=5) as response:
+        with urllib.request.urlopen(req, timeout=5) as response:  # noqa: S310
             parsed = json.loads(response.read().decode("utf-8"))
             if isinstance(parsed, dict):
                 return parsed

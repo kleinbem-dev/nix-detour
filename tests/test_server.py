@@ -16,9 +16,9 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 if str(WEB_DIR) not in sys.path:
     sys.path.insert(0, str(WEB_DIR))
 
-from server_lib.github import PrStatusCache
-from server_lib.handler import ServerConfig, make_handler
-from server_lib.validation import (
+from server_lib.github import PrStatusCache  # noqa: E402
+from server_lib.handler import ServerConfig, make_handler  # noqa: E402
+from server_lib.validation import (  # noqa: E402
     display_host,
     hold_add_argv,
     normalize_channel,
@@ -51,7 +51,7 @@ class ValidationTests(unittest.TestCase):
         self.assertIsNone(normalize_channel(""))
 
     def test_display_host_formats_ipv4_ipv6_and_unspecified(self) -> None:
-        self.assertEqual(display_host("0.0.0.0"), "127.0.0.1")
+        self.assertEqual(display_host("0.0.0.0"), "127.0.0.1")  # noqa: S104
         self.assertEqual(display_host("127.0.0.1"), "127.0.0.1")
         self.assertEqual(display_host("::"), "[::1]")
         self.assertEqual(display_host("::1"), "[::1]")
@@ -70,22 +70,22 @@ class ValidationTests(unittest.TestCase):
                 "patches": ["local.patch", {"url": "https://example.org/a.patch"}],
                 "override": "fixes/hello.nix",
             },
-            "/tmp/held-packages.json",
+            "/var/lib/detour/held-packages.json",
         )
-        self.assertEqual(argv[:6], ["/bin/nix-detour", "fix", "add", "--file", "/tmp/held-packages.json", "--from"])
+        self.assertEqual(argv[:6], ["/bin/nix-detour", "fix", "add", "--file", "/var/lib/detour/held-packages.json", "--from"])
         self.assertIn("--tests", argv)
         self.assertIn("hello,smoke", argv)
         self.assertEqual(argv[-2:], ["--", "hello"])
 
         with self.assertRaises(ValueError):
-            hold_add_argv("/bin/nix-detour", "-bad", "hold", {}, "/tmp/h.json")
+            hold_add_argv("/bin/nix-detour", "-bad", "hold", {}, "/var/lib/detour/h.json")
         with self.assertRaises(ValueError):
-            hold_add_argv("/bin/nix-detour", "hello", "hold", {"from": "--evil"}, "/tmp/h.json")
+            hold_add_argv("/bin/nix-detour", "hello", "hold", {"from": "--evil"}, "/var/lib/detour/h.json")
         with self.assertRaises(ValueError):
-            hold_add_argv("/bin/nix-detour", "hello", "hold", {"untilVersion": ">=2.0"}, "/tmp/h.json")
+            hold_add_argv("/bin/nix-detour", "hello", "hold", {"untilVersion": ">=2.0"}, "/var/lib/detour/h.json")
 
     def test_pr_add_argv_supports_auto_and_explicit_rev_lookup(self) -> None:
-        auto_argv = pr_add_argv("/bin/nix-detour", "", {"pr": 42}, "/tmp/prs.json")
+        auto_argv = pr_add_argv("/bin/nix-detour", "", {"pr": 42}, "/var/lib/detour/prs.json")
         self.assertIn("--auto", auto_argv)
         self.assertIn("42", auto_argv)
 
@@ -94,7 +94,7 @@ class ValidationTests(unittest.TestCase):
             "/bin/nix-detour",
             "foo",
             {"pr": 42, "owner": "alice", "repo": "nixpkgs", "attrs": ["foo"]},
-            "/tmp/prs.json",
+            "/var/lib/detour/prs.json",
             api_get=lambda _ep: {"head": {"sha": sha}},
         )
         self.assertIn("--rev", explicit)
@@ -102,13 +102,13 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(explicit[-2:], ["--", "foo"])
 
         with self.assertRaises(ValueError):
-            pr_add_argv("/bin/nix-detour", "foo", {"pr": True}, "/tmp/prs.json")
+            pr_add_argv("/bin/nix-detour", "foo", {"pr": True}, "/var/lib/detour/prs.json")
         with self.assertRaises(ValueError):
             pr_add_argv(
                 "/bin/nix-detour",
                 "foo",
                 {"pr": 42, "owner": "alice", "repo": "nixpkgs", "attrs": []},
-                "/tmp/prs.json",
+                "/var/lib/detour/prs.json",
             )
 
     def test_resolve_file_and_read_json_dict(self) -> None:
@@ -196,7 +196,7 @@ class LoopbackHandlerTests(unittest.TestCase):
 
         self.cli_stub = root / "nix-detour-stub"
         self.cli_stub.write_text("#!/bin/sh\necho ok:$*\n", encoding="utf-8")
-        os.chmod(self.cli_stub, 0o755)
+        os.chmod(self.cli_stub, 0o700)
 
         cfg = ServerConfig(
             static_dir=str(self.static_dir),
