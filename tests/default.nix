@@ -1928,7 +1928,13 @@ in
           # The PR branch doesn't exist yet.
           "api repos/o/r/git/ref/heads/"*) exit 1 ;;
           "api graphql") cat > "$TMPDIR/graphql.json" ;;
-          "pr list") echo OPEN ;;
+          "pr list")
+            if [ -n "''${MOCK_PR_JSON:-}" ]; then
+              printf '%s\n' "$MOCK_PR_JSON"
+            else
+              printf '%s\n' '[{"state":"OPEN","isDraft":false,"body":""}]'
+            fi
+            ;;
         esac
         EOF
           chmod +x "$TMPDIR/mockbin/gh"
@@ -1951,6 +1957,96 @@ in
           test "$(jq -r '.variables.input | .branch.branchName + " " + .expectedHeadOid' "$TMPDIR/graphql.json")" = "pin/foo= newersha"
           grep -qx 'pr edit pin/foo= --base trunk --title new title --body new body' "$TMPDIR/gh_calls"
           grep -qx 'pr merge pin/foo= --auto --squash' "$TMPDIR/gh_calls"
+
+          # An existing ready PR with no modules that gains modules is converted
+          # to draft before its body is updated, and auto-merge is not armed.
+          : > "$TMPDIR/gh_calls"
+          MOCK_PR_JSON='[{"state":"OPEN","isDraft":false,"body":"plain body"}]' \
+            PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r \
+            bash "$scripts/open-signed-pr.sh" nixpkgs-merged/foo "chore(foo): use nixpkgs' packages" \
+              $'body\n\n<!-- nix-detour-modules: a -->\n' --draft holds.json
+          grep -qx 'pr ready --undo nixpkgs-merged/foo' "$TMPDIR/gh_calls"
+          test "$(grep -n '^pr ready --undo ' "$TMPDIR/gh_calls" | cut -d: -f1)" -lt \
+               "$(grep -n '^pr edit ' "$TMPDIR/gh_calls" | cut -d: -f1)"
+          if grep -q '^pr merge ' "$TMPDIR/gh_calls"; then
+            echo "open-signed-pr.sh should not arm auto-merge on --draft" >&2
+            exit 1
+          fi
+
+          # An existing ready PR with module a that gains module b is converted
+          # back to draft.
+          : > "$TMPDIR/gh_calls"
+          MOCK_PR_JSON='[{"state":"OPEN","isDraft":false,"body":"old\n\n<!-- nix-detour-modules: a -->\n"}]' \
+            PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r \
+            bash "$scripts/open-signed-pr.sh" nixpkgs-merged/foo "chore(foo): use nixpkgs' packages" \
+              $'new\n\n<!-- nix-detour-modules: a,b -->\n' --draft holds.json
+          grep -qx 'pr ready --undo nixpkgs-merged/foo' "$TMPDIR/gh_calls"
+          grep -q '^pr edit nixpkgs-merged/foo ' "$TMPDIR/gh_calls"
+          if grep -q '^pr merge ' "$TMPDIR/gh_calls"; then
+            echo "open-signed-pr.sh should not arm auto-merge on --draft" >&2
+            exit 1
+          fi
+
+          # Rerunning with the same module(s) or a subset preserves ready state
+          # (maintainers already migrated them and marked the PR ready).
+          : > "$TMPDIR/gh_calls"
+          MOCK_PR_JSON='[{"state":"OPEN","isDraft":false,"body":"old\n\n<!-- nix-detour-modules: a -->\n"}]' \
+            PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r \
+            bash "$scripts/open-signed-pr.sh" nixpkgs-merged/foo "chore(foo): use nixpkgs' packages" \
+              $'new\n\n<!-- nix-detour-modules: a -->\n' --draft holds.json
+          if grep -q '^pr ready --undo ' "$TMPDIR/gh_calls"; then
+            echo "open-signed-pr.sh should keep ready PR when modules are unchanged" >&2
+            exit 1
+          fi
+          grep -q '^pr edit nixpkgs-merged/foo ' "$TMPDIR/gh_calls"
+          if grep -q '^pr merge ' "$TMPDIR/gh_calls"; then
+            echo "open-signed-pr.sh should not arm auto-merge on --draft" >&2
+            exit 1
+          fi
+
+          : > "$TMPDIR/gh_calls"
+          MOCK_PR_JSON='[{"state":"OPEN","isDraft":false,"body":"old\n\n<!-- nix-detour-modules: a,b -->\n"}]' \
+            PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r \
+            bash "$scripts/open-signed-pr.sh" nixpkgs-merged/foo "chore(foo): use nixpkgs' packages" \
+              $'new\n\n<!-- nix-detour-modules: a -->\n' --draft holds.json
+          if grep -q '^pr ready --undo ' "$TMPDIR/gh_calls"; then
+            echo "open-signed-pr.sh should keep ready PR when modules are a subset" >&2
+            exit 1
+          fi
+
+          # Pre-marker ready PRs fall back to the legacy Draft line (including CRLF).
+          : > "$TMPDIR/gh_calls"
+          MOCK_PR_JSON='[{"state":"OPEN","isDraft":false,"body":"old\r\n\r\nDraft: the NixOS module(s) a, b come from this entry too. Switch their users.\r\n"}]' \
+            PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r \
+            bash "$scripts/open-signed-pr.sh" nixpkgs-merged/foo "chore(foo): use nixpkgs' packages" \
+              $'new\n\n<!-- nix-detour-modules: a,b -->\n' --draft holds.json
+          if grep -q '^pr ready --undo ' "$TMPDIR/gh_calls"; then
+            echo "open-signed-pr.sh should keep pre-marker ready PR when modules are unchanged" >&2
+            exit 1
+          fi
+
+          : > "$TMPDIR/gh_calls"
+          MOCK_PR_JSON='[{"state":"OPEN","isDraft":false,"body":"old\r\n\r\nDraft: the NixOS module(s) a, b come from this entry too. Switch their users.\r\n"}]' \
+            PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r \
+            bash "$scripts/open-signed-pr.sh" nixpkgs-merged/foo "chore(foo): use nixpkgs' packages" \
+              $'new\n\n<!-- nix-detour-modules: a,b,c -->\n' --draft holds.json
+          grep -qx 'pr ready --undo nixpkgs-merged/foo' "$TMPDIR/gh_calls"
+
+          # An existing draft PR is not needlessly converted to draft again.
+          : > "$TMPDIR/gh_calls"
+          MOCK_PR_JSON='[{"state":"OPEN","isDraft":true,"body":"old\n\n<!-- nix-detour-modules: a -->\n"}]' \
+            PATH="$TMPDIR/mockbin:$PATH" GITHUB_REPOSITORY=o/r \
+            bash "$scripts/open-signed-pr.sh" nixpkgs-merged/foo "chore(foo): use nixpkgs' packages" \
+              $'new\n\n<!-- nix-detour-modules: a,b -->\n' --draft holds.json
+          if grep -q '^pr ready --undo ' "$TMPDIR/gh_calls"; then
+            echo "open-signed-pr.sh should not call pr ready --undo on an already-draft PR" >&2
+            exit 1
+          fi
+          grep -q '^pr edit nixpkgs-merged/foo ' "$TMPDIR/gh_calls"
+          if grep -q '^pr merge ' "$TMPDIR/gh_calls"; then
+            echo "open-signed-pr.sh should not arm auto-merge on --draft" >&2
+            exit 1
+          fi
         )
 
         # comment.sh: one comment per PR and check, written, updated, and
