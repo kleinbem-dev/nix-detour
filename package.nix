@@ -21,7 +21,7 @@
 
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "nix-detour";
-  version = "0.6.0";
+  version = "0.6.1";
 
   src = lib.fileset.toSource {
     root = ./.;
@@ -38,7 +38,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     inherit (finalAttrs) pname version src;
     sourceRoot = "${finalAttrs.src.name}/web";
     fetcherVersion = 2;
-    hash = "sha256-ale/TltuS+Yj6IiQUyDFYskCjIoUkjK3CV+noxSI1XE=";
+    hash = "sha256-C9T6A3PIDgqIljX/foHeVlEy9gfULdZDkIlLnvN9ImU=";
   };
 
   npmRoot = "web";

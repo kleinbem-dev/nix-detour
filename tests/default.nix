@@ -1826,6 +1826,65 @@ in
         MOCK_REACH=1 PATH="$PWD/mockbin:$PATH" bash "$scripts/reach.sh" . reach-holds.json > reach.out
         grep -q '^unchecked hostA closure query failed:' reach.out
 
+        # A hold that doesn't reach: works when the other derivation is cached or
+        # builds here, else unproven, and only that makes the check unclean.
+        mkdir -p mockdup
+        cat << 'EOF' > mockdup/nix-store
+        #!${pkgs.runtimeShell}
+        case "$*" in
+          "-qR "*) echo /nix/store/cccc-pkgA.drv ;;
+          "-q --outputs "*) echo /nix/store/oooo-pkgA ;;
+          *) exit 1 ;;
+        esac
+        EOF
+        cat << 'EOF' > mockdup/nix
+        #!${pkgs.runtimeShell}
+        case "$*" in
+          *"builtins.currentSystem"*) [ -z "''${MOCK_NO_SYSTEM:-}" ] && printf 'x86_64-linux' ;;
+          *"--apply builtins.attrNames"*) echo "''${MOCK_TARGETS:-[\"host that works\"]}" ;;
+          *".target.drvPath"*) printf '/nix/store/hhhh-hostA.drv' ;;
+          *".pkgs --apply"*) echo '{"pkgA":["/nix/store/cccc-pkgA.drv"]}' ;;
+          *"--dry-run"*)
+            if [ -n "''${MOCK_CACHED:-}" ]; then echo "  /nix/store/oooo-pkgA" >&2
+            elif [ -z "''${MOCK_QUIET:-}" ]; then echo "  /nix/store/cccc-pkgA.drv" >&2; fi
+            ;;
+          *"build"*"/nix/store/cccc-pkgA.drv^*"*) echo build >> "$TMPDIR/builds"; [ -n "''${MOCK_BUILDS:-}" ] ;;
+          *) exit 1 ;;
+        esac
+        EOF
+        chmod +x mockdup/nix mockdup/nix-store
+        reach() { PATH="$PWD/mockdup:$PATH" bash "$scripts/reach.sh" . reach-holds.json "$@"; }
+        dup() { echo "unreached pkgA $1 /nix/store/cccc-pkgA.drv host that works"; }
+        test "$(MOCK_CACHED=1 reach)" = "$(dup works)"
+        test "$(MOCK_BUILDS=1 reach --build)" = "$(dup works)"
+        test "$(MOCK_BUILDS=1 reach)" = "$(dup unproven)"
+        test "$(reach --build)" = "$(dup unproven)"
+        # One that fails is built once, not per target.
+        : > "$TMPDIR/builds"
+        test "$(MOCK_TARGETS='["hostA","hostB"]' reach --build | grep -c unproven)" = 2
+        test "$(wc -l < "$TMPDIR/builds")" = 1
+        # A plan that --quiet hides is not a cached package.
+        test "$(MOCK_QUIET=1 reach --build)" = "$(dup unproven)"
+        test "$(MOCK_BUILDS=1 NIX_DETOUR_SYSTEMS=aarch64-linux reach --build)" = "$(dup unproven)"
+        if MOCK_NO_SYSTEM=1 reach > nosystem.out; then echo "reach.sh without a system should fail" >&2; exit 1; fi
+        grep -q '^unchecked ' nosystem.out
+        (
+          cd work_repo
+          cp ../reach-holds.json held-packages.json
+          mkdir -p rtemp
+          : > nothing.txt
+          for builds in 1 ""; do
+            : > gh_out
+            MOCK_BUILDS=$builds PATH="$TMPDIR/mockdup:$PATH" \
+              FLAKE=. HOLDS=held-packages.json INPUT=nixpkgs BASE=main MODE=report BRANCH=main BUILD=true \
+              RUNNER_TEMP=$PWD/rtemp GITHUB_OUTPUT=$PWD/gh_out GITHUB_STEP_SUMMARY=$PWD/gh_summary \
+              bash "$scripts/hold.sh" nothing.txt
+            grep -qx 'unreached=pkgA' gh_out
+            grep -q 'pkgA.*in.*host that works.*cccc-pkgA.drv' gh_out
+            grep -qx "clean=$([ -n "$builds" ] && echo true || echo false)" gh_out
+          done
+        )
+
         # hold.sh: multi-round hold & rollback of still-broken hold in report mode + commit safety checks
         (
           cd work_repo

@@ -196,16 +196,28 @@ if $checked && [[ -n $holds_repo ]] && ((${#held[@]} + ${#failed[@]})); then
 fi
 
 # Holds a target still has unheld (another package set, the overlay doesn't
-# reach it): that hold can't fix the target.
-unreached=() reachUnchecked=()
+# reach it): that hold can't fix the target. One that works anyway is listed,
+# but is no failure.
+unreached=() unproven=() reachUnchecked=()
 if $checked; then
-  "$here/reach.sh" "$FLAKE" "$HOLDS" >"$RUNNER_TEMP/unreached.txt" || true
+  reach_args=()
+  [[ ${BUILD:-} != true ]] || reach_args=(--build)
+  "$here/reach.sh" "$FLAKE" "$HOLDS" "${reach_args[@]}" >"$RUNNER_TEMP/unreached.txt" || true
   mapfile -t unreached < <(awk '$1 == "unreached" {print $2}' "$RUNNER_TEMP/unreached.txt" | sort -u)
+  mapfile -t unproven < <(awk '$1 == "unreached" && $3 != "works" {print $2}' "$RUNNER_TEMP/unreached.txt" | sort -u)
   mapfile -t reachUnchecked < <(awk '$1 == "unchecked" {print $2}' "$RUNNER_TEMP/unreached.txt" | sort -u)
 fi
 
 line() {
   echo "- \`$1\`: $(reason "$1")"
+}
+# The unreached holds in state $1 (reach.sh's works or unproven).
+unreached_lines() {
+  local kind name state drv target
+  while read -r kind name state drv target; do
+    [[ $kind == unreached && $state == "$1" ]] || continue
+    echo "- \`$name\` in \`$target\`: \`$drv\`"
+  done <"$RUNNER_TEMP/unreached.txt"
 }
 commit=false
 [[ $MODE == commit ]] && ((${#unverified[@]} == 0)) && commit=true
@@ -260,13 +272,10 @@ commit=false
     done
     echo
   fi
-  if ((${#unreached[@]})); then
-    echo "Held, but a target also has another derivation of the same name: one from a package set the holds overlay doesn't reach (another flake's \`packages\`, an \`import nixpkgs\`), which the hold can't fix, or an override of the held package:"
+  if ((${#unproven[@]})); then
+    echo "Held, but a target also has another derivation of the same name that is neither cached nor built here: one from a package set the holds overlay doesn't reach (another flake's \`packages\`, an \`import nixpkgs\`), which the hold can't fix, or an override of the held package:"
     echo
-    while read -r kind name target drv; do
-      [[ $kind == unreached ]] || continue
-      echo "- \`$name\` in \`$target\`: \`$drv\`"
-    done <"$RUNNER_TEMP/unreached.txt"
+    unreached_lines unproven
     echo
   fi
   if ((${#reachUnchecked[@]})); then
@@ -278,7 +287,14 @@ commit=false
     done <"$RUNNER_TEMP/unreached.txt"
     echo
   fi
-  ((${#held[@]} + ${#ahead[@]} + ${#unchecked[@]} + ${#failed[@]} + ${#unattributed[@]} + ${#unavailable[@]} + ${#unreached[@]} + ${#reachUnchecked[@]})) || echo "Nothing fails."
+  ((${#held[@]} + ${#ahead[@]} + ${#unchecked[@]} + ${#failed[@]} + ${#unattributed[@]} + ${#unavailable[@]} + ${#unproven[@]} + ${#reachUnchecked[@]})) || echo "Nothing fails."
+  works=$(if ((${#unreached[@]})); then unreached_lines works; fi)
+  if [[ -n $works ]]; then
+    echo
+    echo "Not held in these targets (an override, or another package set), but cached or built here, so not a failure:"
+    echo
+    echo "$works"
+  fi
 } >"$RUNNER_TEMP/report.md"
 cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 (2026-12-27)
+
+- Update action: a held package that a target also has unheld no longer makes
+  `clean` `"false"` when that derivation is cached or builds in the run. An
+  override of the held package looked like a hold that doesn't reach, so the
+  check failed on every nixpkgs bump. `report` can now have such a list after
+  "Nothing fails."; compare `clean`, not the text.
+
 ## 0.6.0 (2026-12-15)
 
 - NixOS module `nixosModules.web` (`services.nix-detour-web`): the dashboard

@@ -54,8 +54,9 @@ inputs:
     default: "false"
   build:
     description: >-
-      Build the watched packages no substituter has; "fetches" builds only
-      their fixed-output derivations (a stale hash shows there, in minutes),
+      Build the watched packages no substituter has, and the derivations in a
+      target that a hold doesn't reach (see unreached); "fetches" builds only
+      the watched packages' fixed-output derivations (a stale hash shows there, in minutes),
       "false" only evaluates
     default: "true"
   comment:
@@ -79,13 +80,13 @@ outputs:
     description: Packages not checked because a download failed (cache or network down), separated by spaces. Never held.
     value: ${{ steps.hold.outputs.unavailable }}
   unreached:
-    description: Held packages a target still has unheld, from a package set the holds overlay doesn't reach (so the hold can't fix it there), separated by spaces
+    description: Held packages a target still has unheld (an override, or from a package set the holds overlay doesn't reach, so the hold can't fix it there), separated by spaces. The report says which of them work anyway
     value: ${{ steps.hold.outputs.unreached }}
   moved:
     description: '"true" when the lock moves `input` from `base`''s revision ("true" too without skip-unmoved, which doesn''t compare)'
     value: ${{ steps.moved.outputs.moved }}
   clean:
-    description: '"true" when nothing fails (the report says so) or the lock did not move `input`; "false" when anything is held, fails or could not be checked'
+    description: '"true" when nothing fails (the report says so) or the lock did not move `input`; "false" when anything is held, fails or could not be checked. An unreached hold only counts when its package is neither cached nor built here'
     value: ${{ ((steps.moved.outcome == 'success' && steps.moved.outputs.moved == 'false') || (steps.hold.outcome == 'success' && steps.hold.outputs.clean == 'true')) && 'true' || 'false' }}
   report:
     description: A Markdown report of all of these
