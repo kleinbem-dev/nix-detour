@@ -22,6 +22,6 @@
     "vite": "^8.4.4"
   },
   "dependencies": {
-    "@kleinbem/web-config": "github:kleinbem/web-config#v0.2.2"
+    "@kleinbem/web-config": "github:kleinbem/web-config#v0.2.1"
   }
 }
